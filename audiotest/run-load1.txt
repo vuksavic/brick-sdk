@@ -1,0 +1,2 @@
+ALSA lib pcm.c:8449:(snd_pcm_recover) underrun occurred
+driver alsa, 44100 Hz, 2 ch, 1024 frames per buffer, 646 callbacks, max gap 47.1 ms (buffer 23.2 ms)

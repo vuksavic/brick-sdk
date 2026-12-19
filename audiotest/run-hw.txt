@@ -1,0 +1,1 @@
+open: Couldn't set hardware audio parameters: Operation not permitted

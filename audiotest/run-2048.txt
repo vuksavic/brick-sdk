@@ -1,0 +1,1 @@
+driver alsa, 44100 Hz, 2 ch, 2048 frames per buffer, 646 callbacks, max gap 64.5 ms (buffer 46.4 ms)
