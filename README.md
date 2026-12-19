@@ -29,6 +29,7 @@ What works on the device:
 | `pspman/` | `PSPMAN.pak` launcher and a test FLAC |
 | `d9/` | D9, phone-keypad typing on the D-pad: the method, its prior art, and the same screen in SDL2 and PocketJS |
 | `notepad/` | Notepad: writes plain text notes with D9, SDL2 |
+| `meshcore/` | MeshCore: messages through a LoRa companion radio on the USB port, SDL2 |
 | `docs/` | Design and plan for each PocketJS step |
 | `.tools/bun-1.4.2/` | Pinned bun (the global 1.3.9 fails `pocket host export`), not tracked |
 

@@ -580,3 +580,15 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
   mounted `vfat` with `sync`; writing a small file with fsync and renaming it takes about 40 ms.
   - All our Brick apps are gray now. The four SDL colors are in `d9/sdl/screen.h`.
   - NextUI lists a new pak only after leaving Tools and entering it again.
+- 2026-12-20: MeshCore client (`meshcore/`, SDL2) for a companion radio on USB.
+  - (V) The Brick's second USB-C port is a USB host all the time (controllers `5200000.ehci1` and
+    `5200000.ohci1`) and powers a Heltec V3. `adb` on the first port keeps working. The kernel has
+    `cp210x`, `ch341`, `ftdi_sio` and `pl2303` built in but no `cdc_acm`, so boards with native USB
+    serial get no `/dev/ttyACM*`.
+  - (V) The Heltec V3 (CP2102, `/dev/ttyUSB0`, 115200) is not restarted by opening the port.
+  - SDL2 and not PocketJS: PocketJS on the Brick has no serial port, and its network calls only go to
+    HTTPS hosts.
+  - (V) Sent from the Brick to another radio and confirmed by it within 2 s. Load while idle: 0.35% of one core,
+    13 MB of memory.
+  - Laptop tests with a quick press of Menu need it held for over 250 ms: SDL3 (under sdl2-compat) holds
+    back the release of the guide button.
