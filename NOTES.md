@@ -544,13 +544,16 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
   `pocket/env.sh` (`POCKETJS_DIR`, `POCKET_APPLETS_DIR`); `pocket/launch.sh` dropped (lives in
   pocketjs `programs/trimui-brick/launch.sh`). All three scripts rebuilt the paks after the move.
 - 2026-12-19: D9 typing screen in SDL2 (`d9/sdl`) and PocketJS (`d9/pocket`), plan
-  `docs/2026-12-19-d9-plan.md`. Both run from Tools. Load, in percent of one core: SDL 0 idle and 5
-  while typing, PocketJS 13. Checked with events written to `/dev/input/event3`, not with thumbs: all ten keys, `hello` in both modes, shift, delete, digit, space, A held through the
+  `docs/2026-12-19-d9-plan.md`. Both run from Tools. Load, in percent of one core: SDL 0 idle and
+  5 while typing, PocketJS 13. Checked with events written to `/dev/input/event3`, not with
+  thumbs: all ten keys, `hello` in both modes, shift, delete, digit, space, A held through the
   launch types nothing, Menu+Vol stays in the app, Menu quits to NextUI. Still open: that the
   printed Y/X/A/B sit on codes 307/308/305/304, which needs a person pressing them.
   - Which of the two feels faster is for the owner to say after trying both.
   - SDL_ttf text is expensive: redrawing 30 strings every frame took 49% of a core, so the SDL app
     draws only when something changed. BusyBox `top` shows the share of all cores, not of one.
+  - Holding Vol first and then pressing Menu is also a brightness shortcut, so the SDL app checks both
+    orders. SDL itself delays a Menu release until 250 ms after the press.
   - JSX text collapses double spaces; `{"a  b"}` keeps them.
   - The toolchain image has SDL2_ttf's library and header but no `SDL2_ttf.pc`: link `-lSDL2_ttf`.
   - SDL reports buttons already held at launch as presses in the first event batch.

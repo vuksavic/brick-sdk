@@ -24,7 +24,7 @@ export class D9 {
   private pendingMs = 0; // last press of the pending letter
   pendingUpper = false; // the pending letter was typed with shift
 
-  /** Call on every input change and once per frame. */
+  /** Call once per frame with the buttons held now. */
   step(buttons: number, nowMs: number): void {
     const pressed = buttons & ~this.held;
     this.held = buttons;

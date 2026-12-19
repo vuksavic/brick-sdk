@@ -29,7 +29,7 @@ readFileSync(`${import.meta.dir}/../cases.txt`, "utf8").split("\n").forEach((lin
   cases++;
   test(`line ${i + 1}: ${m[1]} ${m[2]}`, () => expect(play(m[1] === "multi", m[2])).toBe(m[3]));
 });
-test("all cases were read", () => expect(cases).toBe(50));
+test("all cases were read", () => expect(cases).toBe(51));
 
 test("held A on the first step does not type", () => {
   const d9 = new D9();
