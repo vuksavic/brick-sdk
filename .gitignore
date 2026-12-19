@@ -1,0 +1,12 @@
+# Toolchain copies and session data
+/.tools/
+/.remember/
+
+# Build outputs
+/hello/hello
+/hello/hello-host
+/hello/Hello.pak/
+/screen/fbcast
+/audiotest/audiotest
+/pocket/*.pak/
+/pocket/applets/
