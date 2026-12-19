@@ -69,7 +69,7 @@ static void keypad(const d9 *s, int top, int h) {
         // the key's name, then its characters without the digit at their end, or its first four symbols
         snprintf(line, sizeof line, "%c %.*s", "0123456789*#"[d], d < D9_STAR ? (int)strlen(D9_KEYS[d]) - 1 : 4, D9_KEYS[d]);
         for (char *c = line; s->shift && *c; c++) *c = d9_upper(*c);
-        if (!d) strcpy(line, "0 space");
+        if (!d) strcpy(line, "0 sp ↩");
         text(big, WHITE, 1, x + 50, y + h / 2, line);
     }
 

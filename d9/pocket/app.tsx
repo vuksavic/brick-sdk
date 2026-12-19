@@ -62,7 +62,7 @@ export default function App() {
   const shownText = createMemo(() => view(text(), cursor(), 4));
   const label = (d: number) =>
     d === STAR || d === HASH ? `${d === STAR ? "*" : "#"} ${KEYS[d].slice(0, 4)}`
-    : d ? `${d} ${glyph(KEYS[d].slice(0, -1), shift())}` : "0 space";
+    : d ? `${d} ${glyph(KEYS[d].slice(0, -1), shift())}` : "0 sp ↩";
   // Where the characters on screen start in the key: a symbol key shows four at a time.
   const from = () => (key() < STAR ? 0 : pending() >= 0 ? pending() - (pending() % 4) : 4 * page());
   const shown = () => [...KEYS[key()]].slice(from(), key() < STAR ? undefined : from() + 4);
