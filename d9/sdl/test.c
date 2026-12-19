@@ -6,8 +6,8 @@
 #include <stdlib.h>
 
 static unsigned bit(const char *name) {
-    static const char *const names[] = {"U", "D", "L", "R", "Y", "X", "A", "B", "L1", "R1", "L2", "R2", "SEL"};
-    for (int i = 0; i < 13; i++)
+    static const char *const names[] = {"U", "D", "L", "R", "Y", "X", "A", "B", "L1", "R1", "L2", "R2", "SEL", "ST"};
+    for (int i = 0; i < 14; i++)
         if (!strcmp(name, names[i])) return 1u << i;
     return 0;
 }
@@ -50,6 +50,10 @@ static int run_cases(const char *path) {
         cases++;
         want += 3;
         *end = 0;
+        for (char *nl; (nl = strstr(want, "\\n"));) { // \n is a new line
+            *nl = '\n';
+            memmove(nl + 1, nl + 2, strlen(nl + 2) + 1);
+        }
         if (strcmp(s.text, want)) {
             printf("line %d: got \"%s\" want \"%s\"\n", n, s.text, want);
             failed++;
@@ -98,16 +102,40 @@ int main(int argc, char **argv) {
     d9_step(&s, D9_L1, 30000);
     assert(s.len == 511);
 
-    char out[4][64]; // four lines with the cursor in them: 511 = 11 lines of 46, then 5
+    char out[4][D9_COLS + 1]; // four lines with the cursor in them: 511 = 11 lines of 46, then 5
     int row, col;
-    assert(d9_view(&s, 46, 4, out, &row, &col) == 4 && row == 3 && col == 5 && !strcmp(out[3], "jjjjj"));
+    assert(d9_view(&s, 4, out, &row, &col) == 4 && row == 3 && col == 5 && !strcmp(out[3], "jjjjj"));
     s.cursor = 9 * 46;
-    assert(d9_view(&s, 46, 4, out, &row, &col) == 4 && row == 1 && col == 0);
+    assert(d9_view(&s, 4, out, &row, &col) == 4 && row == 2 && col == 0);
     s.cursor = 7 * 46 + 10;
-    assert(d9_view(&s, 46, 4, out, &row, &col) == 4 && row == 0 && col == 10);
+    assert(d9_view(&s, 4, out, &row, &col) == 4 && row == 2 && col == 10);
+    s.cursor = 46;
+    assert(d9_view(&s, 4, out, &row, &col) == 4 && row == 1 && col == 0);
     s.cursor = 0;
-    assert(d9_view(&s, 46, 4, out, &row, &col) == 4 && row == 0 && col == 0 && strlen(out[3]) == 46);
+    assert(d9_view(&s, 4, out, &row, &col) == 4 && row == 0 && col == 0 && strlen(out[3]) == 46);
     d9_init(&s);
-    assert(d9_view(&s, 46, 4, out, &row, &col) == 1 && row == 0 && col == 0 && !*out[0]);
+    assert(d9_view(&s, 4, out, &row, &col) == 1 && row == 0 && col == 0 && !*out[0]);
+    memset(s.text, 'j', 46);
+    s.len = s.cursor = 46;
+    assert(d9_view(&s, 4, out, &row, &col) == 1 && row == 0 && col == 46);
+    d9_init(&s);
+    strcpy(s.text, "j\n");
+    s.len = s.cursor = 2;
+    assert(d9_view(&s, 4, out, &row, &col) == 2 && row == 1 && col == 0 && !strcmp(out[0], "j") && !*out[1]);
+
+    d9_init(&s); // lines wrap after a space, and the cursor moves by those lines
+    memset(s.text, 'a', 40);
+    strcpy(s.text + 40, " bbbbbbbbbb");
+    s.len = 51;
+    s.cursor = 45;
+    assert(d9_view(&s, 4, out, &row, &col) == 2 && row == 1 && col == 4 && strlen(out[0]) == 41 && strlen(out[1]) == 10);
+    s.cursor = 51;
+    d9_step(&s, 0, 0);
+    d9_step(&s, D9_ST | D9_U, 16);
+    assert(s.cursor == 10);
+    d9_step(&s, 0, 32);
+    s.cursor = 30;
+    d9_step(&s, D9_ST | D9_D, 48);
+    assert(s.cursor == 51);
     return 0;
 }

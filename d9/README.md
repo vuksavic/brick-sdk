@@ -4,7 +4,7 @@ Type on a phone keypad with a D-pad. The D-pad aims at one of nine keys, and a b
 letter. It is a text entry method for handhelds and gamepads that have no keyboard and no stick.
 
 **Status: first version.** Both apps run on the TrimUI Brick. Typing speed is not measured
-yet. The goal after that is a MeshCore client for the Brick, where this would be the keyboard for
+yet. The first app built on it is the [notepad](../notepad/). The goal after that is a MeshCore client for the Brick, where this would be the keyboard for
 messages.
 
 **Credit:** the core idea, aiming at a 3x3 grid with one thumb and picking the letter with the
@@ -41,7 +41,7 @@ Characters per key, in order:
 
 | Key | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 0 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| | `.,?!1` | `abc2` | `def3` | `ghi4` | `jkl5` | `mno6` | `pqrs7` | `tuv8` | `wxyz9` | space, `0` |
+| | `.,?!1` | `abc2` | `def3` | `ghi4` | `jkl5` | `mno6` | `pqrs7` | `tuv8` | `wxyz9` | space, new line, `0` |
 
 `*` and `#` hold the symbols, four at a time. R1 goes to the next four, and around:
 
@@ -68,7 +68,8 @@ and these four buttons:
 | Cursor left | Cursor right | Next character of the key | Delete before the cursor |
 
 At the end of the text, X also finishes the current letter, so `aa` is A, X, A. Chorded mode types
-at the cursor too, but has no button to move it.
+at the cursor too, but has no button to move it. In both modes, holding Start turns the D-pad into
+cursor keys, including up and down.
 
 ## Details still open to change
 
@@ -81,6 +82,7 @@ These are first guesses, to be tuned on the device.
 | L2 | Shift, for the next letter only |
 | R2 | Space, without aiming at 0 |
 | Select | Switch mode |
+| Start | Held: the D-pad moves the cursor |
 
 - **Repeat:** delete and the cursor buttons repeat while held, after 400 ms and then every 45 ms.
   Pressing another button stops it.
@@ -203,7 +205,7 @@ mode, and a text box.
 | Part | What |
 |---|---|
 | `d9/cases.txt` | Shared test cases. Both apps must pass all of them |
-| `d9/sdl/` | C and SDL2, 1024x768, text through SDL2_ttf (on the Brick in `/usr/trimui/lib`) |
+| `d9/sdl/` | C and SDL2. `screen.h` draws the keypad and reads the controller for the notepad too. 1024x768, text through SDL2_ttf (on the Brick in `/usr/trimui/lib`) |
 | `d9/pocket/` | TypeScript and PocketJS, 512x384 at double density |
 
 The typing logic is small, so each app has its own copy, kept apart from drawing so that the tests
@@ -237,8 +239,7 @@ adb push "d9/sdl/D9 SDL.pak" /mnt/SDCARD/Tools/tg5040/
 d9/pocket/build.sh --deploy                           # "d9/pocket/D9 PocketJS.pak", pushed over adb
 ```
 
-**Not in the first version:** saving notes, word prediction, a speed test, and
-anything for MeshCore.
+**Not in the first version:** word prediction, a speed test, and anything for MeshCore.
 
 ## Sources
 
