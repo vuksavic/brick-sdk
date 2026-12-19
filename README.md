@@ -28,6 +28,7 @@ What works on the device:
 | `audiotest/` | SDL audio underrun probe, used to debug audio |
 | `pocket/` | Scripts that build the PocketJS, applet and MicroTS paks from the checkouts below |
 | `pspman/` | `PSPMAN.pak` launcher and a test FLAC |
+| `d9/` | D9, phone-keypad typing on the D-pad: the method, its prior art and the build design |
 | `docs/` | Design and plan for each PocketJS step |
 | `.tools/bun-1.4.2/` | Pinned bun (the global 1.3.9 fails `pocket host export`), not tracked |
 
