@@ -574,3 +574,9 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
 - https://pocketjs.pocket.nexus/docs/architecture/
 - https://pocketjs.pocket.nexus/docs/platform-contracts/
 - https://newreleases.io/project/github/TheGammaSqueeze/GammaOSNext/release/v1.4.1-TRIMUIBRICK
+- 2026-12-19: Notepad (`notepad/`, SDL2) on top of D9: list of notes, typing screen, automatic saving
+  to `/mnt/SDCARD/Notes/*.txt`. Run on the Brick with events written to `/dev/input/event3`: new
+  note, new line, automatic save, Start + up, save on leaving, delete with its question, quit. The SD card is
+  mounted `vfat` with `sync`; writing a small file with fsync and renaming it takes about 40 ms.
+  - All our Brick apps are gray now. The four SDL colors are in `d9/sdl/screen.h`.
+  - NextUI lists a new pak only after leaving Tools and entering it again.

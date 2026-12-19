@@ -29,6 +29,7 @@ What works on the device:
 | `pocket/` | Scripts that build the PocketJS, applet and MicroTS paks from the checkouts below |
 | `pspman/` | `PSPMAN.pak` launcher and a test FLAC |
 | `d9/` | D9, phone-keypad typing on the D-pad: the method, its prior art, and the same screen in SDL2 and PocketJS |
+| `notepad/` | Notepad: writes plain text notes with D9, SDL2 |
 | `docs/` | Design and plan for each PocketJS step |
 | `.tools/bun-1.4.2/` | Pinned bun (the global 1.3.9 fails `pocket host export`), not tracked |
 
@@ -63,6 +64,7 @@ Paks land in `/mnt/SDCARD/Tools/tg5040/` and show up under NextUI **Tools**. Eac
 cd hello && make pak && adb push Hello.pak /mnt/SDCARD/Tools/tg5040/
 make host && ./hello-host 3          # desktop sanity check
 make -C d9/sdl pak && adb push "d9/sdl/D9 SDL.pak" /mnt/SDCARD/Tools/tg5040/   # from the repository root
+make -C notepad pak && adb push notepad/Notepad.pak /mnt/SDCARD/Tools/tg5040/   # Tools → Notepad
 ```
 
 ### Screen mirroring
