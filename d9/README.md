@@ -3,7 +3,7 @@
 Type on a phone keypad with a D-pad. The D-pad aims at one of nine keys, and a button types the
 letter. It is a text entry method for handhelds and gamepads that have no keyboard and no stick.
 
-**Status: first version.** The SDL app runs on the TrimUI Brick. Typing speed is not measured
+**Status: first version.** Both apps run on the TrimUI Brick. Typing speed is not measured
 yet. The goal after that is a MeshCore client for the Brick, where this would be the keyboard for
 messages.
 
@@ -171,7 +171,7 @@ D9 has no numbers yet. These are the ones to beat, all measured on a stick after
 The two studies used different people and setups, so compare across them with care. On the Brick,
 the fair comparison is PocketJS's own point-and-select keyboard (`@pocketjs/framework/osk`).
 
-## How it will be built
+## How it is built
 
 Two separate apps with the same screen: the keypad with the aimed key highlighted, the current
 mode, and a text box.
@@ -209,6 +209,8 @@ Build and test, from the repository root (the SDL pak needs Docker running):
 make -C d9/sdl test                                   # shared cases, C core
 make -C d9/sdl pak                                    # "d9/sdl/D9 SDL.pak"
 adb push "d9/sdl/D9 SDL.pak" /mnt/SDCARD/Tools/tg5040/
+.tools/bun-1.4.2/bun-linux-x64/bun test d9/pocket       # shared cases, TypeScript core
+d9/pocket/build.sh --deploy                           # "d9/pocket/D9 PocketJS.pak", pushed over adb
 ```
 
 **Not in the first version:** saving notes, moving the cursor, word prediction, a speed test, and
