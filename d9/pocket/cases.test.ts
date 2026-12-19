@@ -27,9 +27,9 @@ readFileSync(`${import.meta.dir}/../cases.txt`, "utf8").split("\n").forEach((lin
   const m = /^(chord|multi) \| (.*?) +\| "(.*)"$/.exec(line);
   if (!m) throw new Error(`line ${i + 1}: cannot parse: ${line}`);
   cases++;
-  test(`line ${i + 1}: ${m[1]} ${m[2]}`, () => expect(play(m[1] === "multi", m[2])).toBe(m[3]));
+  test(`line ${i + 1}: ${m[1]} ${m[2]}`, () => expect(play(m[1] === "multi", m[2])).toBe(m[3].replaceAll("\\n", "\n")));
 });
-test("all cases were read", () => expect(cases).toBe(113));
+test("all cases were read", () => expect(cases).toBe(126));
 
 test("held L1 on the first step does not delete", () => {
   const d9 = new D9();
@@ -76,13 +76,28 @@ test("text stops at 512 and backspace still works", () => {
 
 test("view shows four lines with the cursor in them", () => {
   const text = "j".repeat(511); // 11 lines of 46, then 5
-  const at = (cursor: number) => { const v = view(text, cursor, 46, 4); return [v.lines.length, v.row, v.col]; };
-  expect(view(text, 511, 46, 4).lines[3]).toBe("jjjjj");
+  const at = (cursor: number, s = text) => { const v = view(s, cursor, 4); return [v.lines.length, v.row, v.col]; };
+  expect(view(text, 511, 4).lines[3]).toBe("jjjjj");
   expect(at(511)).toEqual([4, 3, 5]);
-  expect(at(9 * 46)).toEqual([4, 1, 0]);
-  expect(at(7 * 46 + 10)).toEqual([4, 0, 10]);
+  expect(at(9 * 46)).toEqual([4, 2, 0]);
+  expect(at(7 * 46 + 10)).toEqual([4, 2, 10]);
+  expect(at(46)).toEqual([4, 1, 0]);
   expect(at(0)).toEqual([4, 0, 0]);
-  expect(view(text, 0, 46, 4).lines[3].length).toBe(46);
-  expect(view("", 0, 46, 4)).toEqual({ lines: [""], row: 0, col: 0 });
-  expect(view("j".repeat(46), 46, 46, 4)).toEqual({ lines: ["j".repeat(46), ""], row: 1, col: 0 });
+  expect(view("", 0, 4)).toEqual({ lines: [""], row: 0, col: 0 });
+  expect(at(46, "j".repeat(46))).toEqual([1, 0, 46]);
+  expect(view("j\n", 2, 4)).toEqual({ lines: ["j", ""], row: 1, col: 0 });
+});
+
+test("lines wrap after a space, and the cursor moves by those lines", () => {
+  const d9 = new D9();
+  d9.text = "a".repeat(40) + " " + "b".repeat(10);
+  d9.cursor = 51;
+  expect(view(d9.text, 45, 4)).toEqual({ lines: ["a".repeat(40) + " ", "b".repeat(10)], row: 1, col: 4 });
+  d9.step(0, 0);
+  d9.step(B.ST | B.U, 16);
+  expect(d9.cursor).toBe(10);
+  d9.step(0, 32);
+  d9.cursor = 30;
+  d9.step(B.ST | B.D, 48);
+  expect(d9.cursor).toBe(51);
 });

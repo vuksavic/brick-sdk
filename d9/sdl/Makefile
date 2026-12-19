@@ -12,7 +12,7 @@ docker:
 	docker run --rm -u $$(id -u):$$(id -g) -v "$(CURDIR)":/src -w /src $(IMAGE) make d9
 
 # runs inside the container: CC and pkg-config sysroot come from the image's env; it has no SDL2_ttf.pc
-d9: main.c d9.h
+d9: main.c screen.h d9.h
 	$(CC) -O2 -Wall -Wextra -Wno-unused-function main.c -o $@ $$(pkg-config --cflags --libs sdl2) -lSDL2_ttf
 
 # copy-ready NextUI pak: adb push "D9 SDL.pak" /mnt/SDCARD/Tools/tg5040/

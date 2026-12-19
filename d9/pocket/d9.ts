@@ -2,13 +2,14 @@
 // The method is described in ../README.md and pinned by ../cases.txt.
 
 export const B = { U: 1, D: 2, L: 4, R: 8, Y: 16, X: 32, A: 64, B: 128,
-  L1: 256, R1: 512, L2: 1024, R2: 2048, SEL: 4096 } as const;
+  L1: 256, R1: 512, L2: 1024, R2: 2048, SEL: 4096, ST: 8192 } as const;
 export const STAR = 10, HASH = 11; // the two symbol keys; keys 0-9 are the digits
 // A digit key ends in its digit, a symbol key is pages of four.
 export const KEYS: readonly string[] =
-  [" 0", ".,?!1", "abc2", "def3", "ghi4", "jkl5", "mno6", "pqrs7", "tuv8", "wxyz9",
+  [" \n0", ".,?!1", "abc2", "def3", "ghi4", "jkl5", "mno6", "pqrs7", "tuv8", "wxyz9",
     "'-\":/;\\*~_`|", "(@)#+&=%<$>^[{]}"];
-export const MAX = 512;
+export const MAX = 512; // longest text
+export const COLS = 46; // longest line on screen
 const TAP_MS = 250; // longest tap of DOWN, and longest gap after it, for the bottom row * 0 #
 const MULTI_MS = 800; // a multi-tap letter is final after this long without a press
 const HOLD_MS = 400; // hold delete or a cursor button this long and it repeats
@@ -38,11 +39,16 @@ export class D9 {
   step(buttons: number, nowMs: number): void {
     const pressed = buttons & ~this.held;
     this.held = buttons;
-    this.aim(buttons, nowMs);
+    const keys = !!(buttons & B.ST); // Start turns the D-pad into cursor keys
+    this.aim(keys ? 0 : buttons, nowMs);
     if (this.pending >= 0 && nowMs - this.pendingMs >= MULTI_MS) this.pending = -1;
-    if (!(buttons & this.repeat)) this.repeat = 0;
+    if (!(buttons & this.repeat) || (!keys && this.repeat < B.Y)) this.repeat = 0;
     else if (nowMs - this.repeatMs >= this.repeatWait) this.edit(this.repeat, nowMs, REPEAT_MS);
-    for (let b: number = B.Y; b <= B.SEL; b <<= 1) if (pressed & b) this.press(b, nowMs);
+    for (let b: number = B.U; b <= B.SEL; b <<= 1) {
+      if (!(pressed & b)) continue;
+      if (b >= B.Y) this.press(b, nowMs);
+      else if (keys) this.edit(b, nowMs, HOLD_MS);
+    }
   }
 
   private aim(b: number, now: number): void {
@@ -108,12 +114,28 @@ export class D9 {
     }
   }
 
-  /** Y and X move the cursor left and right, B and L1 delete. Repeats after `wait` if the button stays held. */
+  /** Moves the cursor one line up or down, or to the start or end of the text when there is none. */
+  private line(down: boolean): void {
+    let prev = -1, from = 0, next: number;
+    while ((next = nextLine(this.text, from)) >= 0 && next <= this.cursor) [prev, from] = [from, next];
+    const to = down ? next : prev;
+    if (to < 0) {
+      this.cursor = down ? this.text.length : 0;
+      return;
+    }
+    const after = nextLine(this.text, to);
+    this.cursor = Math.min(to + this.cursor - from, after < 0 ? this.text.length : after - 1);
+  }
+
+  /** Moves the cursor or deletes. Repeats after `wait` if the button stays held. */
   private edit(button: number, now: number, wait: number): void {
     this.pending = -1;
-    if (button === B.X) this.cursor = Math.min(this.cursor + 1, this.text.length);
-    else if (button === B.Y) this.cursor = Math.max(this.cursor - 1, 0);
-    else if (this.cursor) this.splice(1, "");
+    switch (button) {
+      case B.Y: case B.L: this.cursor = Math.max(this.cursor - 1, 0); break;
+      case B.X: case B.R: this.cursor = Math.min(this.cursor + 1, this.text.length); break;
+      case B.U: case B.D: this.line(button === B.D); break;
+      default: if (this.cursor) this.splice(1, ""); // B and L1
+    }
     this.repeat = button;
     this.repeatMs = now;
     this.repeatWait = wait;
@@ -138,11 +160,28 @@ export class D9 {
   }
 }
 
-/** Splits the text every `cols` characters and returns up to `rows` lines: the last ones, or from the
- *  cursor's line when that is further up. `row` and `col` are where in them the cursor is. */
-export function view(text: string, cursor: number, cols: number, rows: number) {
-  const lines: string[] = [], at = Math.floor(cursor / cols);
-  for (let from = 0; from <= text.length; from += cols) lines.push(text.slice(from, from + cols));
-  const top = Math.min(at, Math.max(lines.length - rows, 0));
-  return { lines: lines.slice(top, top + rows), row: at - top, col: cursor % cols };
+/** Where the line after the one starting at `from` starts, or -1 after the last.
+ *  A line ends at a new line, after the last space that fits, or where it is full. */
+function nextLine(text: string, from: number): number {
+  let cut = from + COLS;
+  for (let i = from; i < text.length; i++) {
+    if (text[i] === "\n") return i + 1;
+    if (i === from + COLS) return cut;
+    if (text[i] === " ") cut = i + 1;
+  }
+  return -1;
+}
+
+/** Up to `rows` lines with the cursor near the middle, and where in them the cursor is. */
+export function view(text: string, cursor: number, rows: number) {
+  const lines: string[] = [];
+  let at = 0, col = 0;
+  for (let from = 0; from >= 0;) {
+    if (from <= cursor) [at, col] = [lines.length, cursor - from];
+    const next = nextLine(text, from);
+    lines.push(text.slice(from, next < 0 ? undefined : next).replace("\n", ""));
+    from = next;
+  }
+  const top = Math.max(Math.min(at - Math.floor(rows / 2), lines.length - rows), 0);
+  return { lines: lines.slice(top, top + rows), row: at - top, col };
 }

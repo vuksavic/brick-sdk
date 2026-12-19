@@ -2,7 +2,8 @@
 # +U holds, -U releases, a bare name presses and releases (two steps).
 # Every step advances the clock 16 ms. A number N waits: N ms pass, then one step.
 # The runner first makes one step at time 0 with nothing held.
-# Names: U D L R (D-pad), Y X A B (left, top, right, bottom), L1 R1 L2 R2, SEL.
+# Names: U D L R (D-pad), Y X A B (left, top, right, bottom), L1 R1 L2 R2, SEL, ST (Start).
+# \n in the expected text is a new line.
 
 # aiming
 chord | +U Y -U                   | "a"
@@ -21,8 +22,9 @@ chord | +L +R +U Y                | "a"
 # zero: tap DOWN, then DOWN again and hold
 chord | +D -D +D Y                | " "
 chord | +D -D +D Y Y              | "  "
-chord | +D -D +D X R1             | "00"
-chord | +D -D +D A                | ""
+chord | +D -D +D X R1             | "\n0"
+chord | +D -D +D A                | "0"
+chord | +D -D +D B                | ""
 chord | +D 200 -D 200 +D Y        | " "
 chord | +D 300 -D +D Y            | "t"
 chord | +D -D 300 +D Y            | "t"
@@ -88,7 +90,8 @@ multi | A -A +U A                 | "ja"
 multi | +U A R2 A                 | "a a"
 multi | +U A L1 A                 | "a"
 multi | +U A A R1                 | "b2"
-multi | +D -D +D A A              | "0"
+multi | +D -D +D A A              | "\n"
+multi | +D -D +D A A A            | "0"
 
 # holding L1 keeps deleting: the first after 400 ms, then one every 45 ms
 chord | Y Y Y Y +L1 399           | "jjj"
@@ -124,6 +127,19 @@ multi | A X A X A X A +Y 400 +U A | "jjajj"
 multi | A X A X A X A +Y 400 45 +U A | "jajjj"
 multi | A X A X A Y Y Y +X 400 +U A | "jjaj"
 multi | A X A X A X A +B SEL 400  | "jjj"
+
+# holding Start turns the D-pad into cursor keys, in both modes
+chord | Y X +ST L -ST A           | "jlk"
+chord | Y X +ST L R -ST A         | "jkl"
+chord | Y X +D -D +D X -D Y +ST U -ST A | "jlk\nj"
+chord | Y X +D -D +D X -D Y +ST U D -ST A | "jk\njl"
+chord | Y +D -D +D X -D Y X +ST U -ST A | "jl\njk"
+chord | Y X +ST U -ST A           | "ljk"
+chord | Y X +ST L L D -ST A       | "jkl"
+chord | Y Y Y Y +ST +L 400 -L -ST A | "jjljj"
+chord | Y Y Y Y +ST +L -ST 400 -L A | "jjjlj"
+chord | +ST +U Y                  | "j"
+multi | +U A -U +ST L -ST A       | "ja"
 
 # other buttons
 chord | L1 Y                      | "j"

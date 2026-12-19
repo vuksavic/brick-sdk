@@ -11,7 +11,7 @@ import { B, D9, HASH, KEYS, STAR, view } from "./d9.ts";
 const MAP: readonly (readonly [number, number])[] = [
   [BTN.UP, B.U], [BTN.DOWN, B.D], [BTN.LEFT, B.L], [BTN.RIGHT, B.R],
   [BTN.SQUARE, B.Y], [BTN.TRIANGLE, B.X], [BTN.CIRCLE, B.A], [BTN.CROSS, B.B],
-  [BTN.LTRIGGER, B.L1], [BTN.RTRIGGER, B.R1], [BTN.ZL, B.L2], [BTN.ZR, B.R2], [BTN.SELECT, B.SEL],
+  [BTN.LTRIGGER, B.L1], [BTN.RTRIGGER, B.R1], [BTN.ZL, B.L2], [BTN.ZR, B.R2], [BTN.SELECT, B.SEL], [BTN.START, B.ST],
 ];
 
 // The build collects class names from whole string literals, so positions are written out. Same order as KEYS.
@@ -33,7 +33,7 @@ const ROWS = [
   "absolute left-[24] top-[84]", "absolute left-[24] top-[104]",
 ];
 
-const glyph = (c: string, upper: boolean) => (c === " " ? "sp" : upper ? c.toUpperCase() : c);
+const glyph = (c: string, upper: boolean) => (c === " " ? "sp" : c === "\n" ? "↩" : upper ? c.toUpperCase() : c);
 
 export default function App() {
   const d9 = new D9();
@@ -59,7 +59,7 @@ export default function App() {
     setCursor(d9.cursor);
   });
 
-  const shownText = createMemo(() => view(text(), cursor(), 46, 4));
+  const shownText = createMemo(() => view(text(), cursor(), 4));
   const label = (d: number) =>
     d === STAR || d === HASH ? `${d === STAR ? "*" : "#"} ${KEYS[d].slice(0, 4)}`
     : d ? `${d} ${glyph(KEYS[d].slice(0, -1), shift())}` : "0 space";
@@ -72,13 +72,13 @@ export default function App() {
   };
 
   return (
-    <View class="relative w-full h-full bg-slate-950">
+    <View class="relative w-full h-full bg-[#0a0a0a]">
       <Text class="absolute left-[16] top-[10] text-base font-mono text-white">
         {`D9  ${multi() ? "multi-tap" : "chorded"}${shift() ? "  SHIFT" : ""}`}
       </Text>
-      <Text class="absolute left-[300] top-[12] text-xs font-mono text-slate-400">{"Select: mode  Menu: quit"}</Text>
+      <Text class="absolute left-[300] top-[12] text-xs font-mono text-[#a3a3a3]">{"Select: mode  Menu: quit"}</Text>
 
-      <View class="absolute left-[16] top-[36] w-[480] h-[92] bg-slate-900" />
+      <View class="absolute left-[16] top-[36] w-[480] h-[92] bg-[#171717]" />
       <For each={ROWS}>
         {(at, i) => (
           <View class={at}>
@@ -92,7 +92,7 @@ export default function App() {
       <For each={KEY_AT}>
         {(at, d) => (
           <View class={at}>
-            <View class={key() === d() ? "w-[100] h-[44] bg-blue-600 items-center justify-center" : "w-[100] h-[44] bg-slate-800 items-center justify-center"}>
+            <View class={key() === d() ? "w-[100] h-[44] bg-[#737373] items-center justify-center" : "w-[100] h-[44] bg-[#262626] items-center justify-center"}>
               <Text class="text-base font-mono text-white">{label(d())}</Text>
             </View>
           </View>
@@ -102,8 +102,8 @@ export default function App() {
       <For each={FACE}>
         {([name, at], i) => (
           <View class={at}>
-            <View class="w-[44] h-[44] pt-[3] bg-slate-800 flex-col items-center">
-              <Text class="text-xs font-mono text-slate-400">{name}</Text>
+            <View class="w-[44] h-[44] pt-[3] bg-[#262626] flex-col items-center">
+              <Text class="text-xs font-mono text-[#a3a3a3]">{name}</Text>
               <Text class="text-base font-mono text-white">
                 {multi() ? EDIT[i()] : glyph(shown()[i()] ?? "", shift())}
               </Text>
@@ -115,7 +115,7 @@ export default function App() {
       <Show when={multi()}>
         <Text class="absolute left-[340] top-[300] text-base font-mono text-white">{cycle()}</Text>
       </Show>
-      <Text class="absolute left-[16] top-[352] text-xs font-mono text-slate-400">{key() < STAR ? "L1 delete  R1 digit  L2 shift  R2 space" : "L1 delete  R1 more   L2 shift  R2 space"}</Text>
+      <Text class="absolute left-[16] top-[352] text-xs font-mono text-[#a3a3a3]">{key() < STAR ? "L1 delete  R1 digit  L2 shift  R2 space  Start+D-pad cursor" : "L1 delete  R1 more   L2 shift  R2 space  Start+D-pad cursor"}</Text>
     </View>
   );
 }
