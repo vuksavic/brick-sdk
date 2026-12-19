@@ -10,3 +10,10 @@
 /audiotest/audiotest
 /pocket/*.pak/
 /pocket/applets/
+/d9/sdl/test
+/d9/sdl/d9
+/d9/sdl/*.pak/
+/d9/pocket/*.pak/
+/d9/pocket/node_modules
+/d9/pocket/dist/
+/d9/pocket/.pocket/

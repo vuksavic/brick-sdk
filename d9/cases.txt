@@ -1,0 +1,65 @@
+# D9 test cases: mode | input | "expected text". Both apps must pass all of them.
+# +U holds, -U releases, a bare name presses and releases (two steps).
+# Every step advances the clock 16 ms. A number N waits: N ms pass, then one step.
+# The runner first makes one step at time 0 with nothing held.
+# Names: U D L R (D-pad), Y X A B (left, top, right, bottom), L1 R1 L2 R2, SEL.
+
+# aiming
+chord | +U Y -U                   | "a"
+chord | +R Y                      | "m"
+chord | +L Y                      | "g"
+chord | +D Y                      | "t"
+chord | Y                         | "j"
+chord | +U +L Y                   | "."
+chord | +U +R Y                   | "d"
+chord | +D +L Y                   | "p"
+chord | +D +R Y                   | "w"
+chord | +U +L -L Y                | "a"
+chord | +U +D Y                   | "j"
+chord | +L +R +U Y                | "a"
+
+# zero: tap DOWN, then DOWN again and hold
+chord | +D -D +D Y                | " "
+chord | +D -D +D Y Y              | "  "
+chord | +D -D +D X R1             | "00"
+chord | +D -D +D A                | ""
+chord | +D 200 -D 200 +D Y        | " "
+chord | +D 300 -D +D Y            | "t"
+chord | +D -D 300 +D Y            | "t"
+chord | +D Y -D +D X              | "tu"
+chord | +D +L -L -D +D Y          | "t"
+chord | +D -D +D +L Y             | "p"
+chord | +D -D +D -D +D Y          | "t"
+
+# chorded: left, top, right, bottom
+chord | +U Y X A B                | "abc2"
+chord | +D +L Y X A B R1          | "pqrs7"
+chord | +U +L Y X A B R1          | ".,?!1"
+chord | R1                        | "5"
+
+# multi-tap
+multi | +U A                      | "a"
+multi | +U A A                    | "b"
+multi | +U A A A A A              | "a"
+multi | +D +R A A A A A           | "9"
+multi | +U A 700 A                | "b"
+multi | +U A 900 A                | "aa"
+multi | +U A -U +U A              | "aa"
+multi | A -A +U A                 | "ja"
+multi | +U A R2 A                 | "a a"
+multi | +U A L1 A                 | "a"
+multi | +U A Y A                  | "aa"
+multi | +U A A R1                 | "b2"
+multi | +D -D +D A A              | "0"
+
+# other buttons
+chord | L1 Y                      | "j"
+chord | Y X L1                    | "j"
+chord | R2 Y R2                   | " j "
+chord | L2 +U Y X                 | "Ab"
+chord | L2 L2 +U Y                | "a"
+chord | L2 R2 R1 Y                | " 5J"
+multi | L2 +U A A                 | "B"
+multi | L2 +U A A 900 A           | "Ba"
+chord | +U Y SEL A A              | "ab"
+multi | +U A SEL Y                | "aa"
