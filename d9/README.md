@@ -3,8 +3,9 @@
 Type on a phone keypad with a D-pad. The D-pad aims at one of nine keys, and a button types the
 letter. It is a text entry method for handhelds and gamepads that have no keyboard and no stick.
 
-**Status: design.** Nothing is built or measured yet. The first target is the TrimUI Brick. The
-goal after that is a MeshCore client for the Brick, where this would be the keyboard for messages.
+**Status: first version.** The SDL app runs on the TrimUI Brick. Typing speed is not measured
+yet. The goal after that is a MeshCore client for the Brick, where this would be the keyboard for
+messages.
 
 **Credit:** the core idea, aiming at a 3x3 grid with one thumb and picking the letter with the
 other, comes from the **Danzeff keyboard** by Danzel and Jeff Chen, made for PSP homebrew around
@@ -200,6 +201,14 @@ chord | +D Y -D +D X     | "tu"
 multi | +U A A           | "b"
 multi | +U A 900 A       | "aa"
 multi | +U A -U +U A     | "aa"
+```
+
+Build and test, from the repository root (the SDL pak needs Docker running):
+
+```sh
+make -C d9/sdl test                                   # shared cases, C core
+make -C d9/sdl pak                                    # "d9/sdl/D9 SDL.pak"
+adb push "d9/sdl/D9 SDL.pak" /mnt/SDCARD/Tools/tg5040/
 ```
 
 **Not in the first version:** saving notes, moving the cursor, word prediction, a speed test, and
