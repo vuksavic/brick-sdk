@@ -3,29 +3,39 @@
 #include <string.h>
 
 #define D9_MAX 512
-#define D9_ZERO_MS 250  // longest first tap of DOWN, and longest gap after it, for key 0
+#define D9_TAP_MS 250   // longest tap of DOWN, and longest gap after it, for the bottom row * 0 #
 #define D9_MULTI_MS 800 // a multi-tap letter is final after this long without a press
+#define D9_HOLD_MS 400  // hold delete or a cursor button this long and it repeats
+#define D9_REPEAT_MS 45 // then this often
 
 enum { D9_U=1, D9_D=2, D9_L=4, D9_R=8, D9_Y=16, D9_X=32, D9_A=64, D9_B=128,
        D9_L1=256, D9_R1=512, D9_L2=1024, D9_R2=2048, D9_SEL=4096 };
 
-static const char *const D9_KEYS[10] = { // index = digit
-    " 0", ".,?!1", "abc2", "def3", "ghi4", "jkl5", "mno6", "pqrs7", "tuv8", "wxyz9"};
+enum { D9_STAR = 10, D9_HASH }; // the two symbol keys; keys 0-9 are the digits
+static const char *const D9_KEYS[12] = { // a digit key ends in its digit, a symbol key is pages of four
+    " 0", ".,?!1", "abc2", "def3", "ghi4", "jkl5", "mno6", "pqrs7", "tuv8", "wxyz9",
+    "'-\":/;\\*~_`|", "(@)#+&=%<$>^[{]}"};
 
 typedef struct {
     int multi;   // 0 chorded, 1 multi-tap
-    int key;     // aimed key, 0-9; 5 at rest
+    int key;     // aimed key, index into D9_KEYS; 5 at rest
+    int page;    // symbol keys: which four are on the buttons
     int shift;   // next letter is a capital
     int pending; // multi-tap: index into D9_KEYS[key], -1 when none
     int len;
+    int cursor;  // typing and deleting happen before text[cursor]
     char text[D9_MAX + 1]; // always NUL-terminated
 
     unsigned held;       // buttons of the previous step
     int pad;             // D-pad as a keypad digit: 8 is exactly DOWN, 5 is rest
-    enum { D9_NO_TAP, D9_TAP_HELD, D9_TAP_DONE } tap; // progress of the first DOWN tap for key 0
+    int low;             // D-pad is on the bottom row, until it is released
+    enum { D9_NO_TAP, D9_TAP_HELD, D9_TAP_DONE, D9_TAP2_HELD, D9_TAP2_DONE } tap; // quick DOWN taps so far
     unsigned tap_ms;     // when `tap` last changed
     unsigned pending_ms; // last press of the pending letter
     int pending_upper;
+    unsigned repeat;     // the held button that repeats, 0 when none
+    unsigned repeat_ms;  // when it last acted
+    unsigned repeat_wait; // ms until it acts again
 } d9;
 
 static void d9_init(d9 *s) {
@@ -44,29 +54,54 @@ static int d9_add(d9 *s, char c) {
         c = d9_upper(c);
         s->shift = 0; // only a letter uses shift up
     }
-    s->text[s->len++] = c;
-    s->text[s->len] = 0;
+    char *at = s->text + s->cursor++;
+    memmove(at + 1, at, strlen(at) + 1);
+    *at = c;
+    s->len++;
     return 1;
+}
+
+// Y and X move the cursor left and right, B and L1 delete. Repeats after `wait` if the button stays held.
+static void d9_edit(d9 *s, unsigned button, unsigned now, unsigned wait) {
+    s->pending = -1;
+    if (button == D9_X) {
+        if (s->cursor < s->len) s->cursor++;
+    } else if (s->cursor) {
+        char *at = s->text + s->cursor--;
+        if (button != D9_Y) {
+            memmove(at - 1, at, strlen(at) + 1);
+            s->len--;
+        }
+    }
+    s->repeat = button;
+    s->repeat_ms = now;
+    s->repeat_wait = wait;
 }
 
 static void d9_aim(d9 *s, unsigned b, unsigned now) {
     int x = !!(b & D9_R) - !!(b & D9_L), y = !!(b & D9_D) - !!(b & D9_U);
-    int pad = 5 + x + 3 * y, key = pad;
+    int pad = 5 + x + 3 * y, key = pad, tap = D9_NO_TAP;
     if (pad == s->pad) return;
-    int quick = now - s->tap_ms <= D9_ZERO_MS;
-    if (s->pad == 5 && pad == 8 && s->tap == D9_TAP_DONE && quick) {
-        key = 0;
-        s->tap = D9_NO_TAP;
+    int quick = now - s->tap_ms <= D9_TAP_MS;
+    if (pad == 5) {
+        if (quick && (s->tap == D9_TAP_HELD || s->tap == D9_TAP2_HELD)) tap = s->tap + 1;
+        s->low = 0;
+    } else if (quick && s->tap == D9_TAP_DONE && y >= 0) {
+        if (y) s->low = 1;
+        tap = pad == 8 ? D9_TAP2_HELD : y ? D9_NO_TAP : D9_TAP_DONE; // LEFT or RIGHT may land before DOWN
+    } else if (quick && s->tap == D9_TAP2_DONE && x) {
+        s->low = 1;
     } else if (s->pad == 5 && pad == 8) {
-        s->tap = D9_TAP_HELD;
-    } else if (s->pad == 8 && pad == 5 && s->tap == D9_TAP_HELD && quick) {
-        s->tap = D9_TAP_DONE;
-    } else {
-        s->tap = D9_NO_TAP;
+        tap = D9_TAP_HELD;
     }
-    s->tap_ms = now;
+    if (tap != (int)s->tap) s->tap_ms = now;
+    s->tap = tap;
     s->pad = pad;
-    if (key != s->key) s->pending = -1;
+    if (s->low && y >= 0) key = x < 0 ? D9_STAR : x ? D9_HASH : 0;
+    if (key != s->key) {
+        s->pending = -1;
+        s->page = 0;
+    }
     s->key = key;
 }
 
@@ -74,27 +109,32 @@ static void d9_press(d9 *s, unsigned button, unsigned now) {
     const char *k = D9_KEYS[s->key];
     int n = (int)strlen(k);
     s->tap = D9_NO_TAP;
+    s->repeat = 0;
     if (button == D9_A && s->multi) {
         if (s->pending >= 0) {
             s->pending = (s->pending + 1) % n;
-            s->text[s->len - 1] = s->pending_upper ? d9_upper(k[s->pending]) : k[s->pending];
-        } else if (d9_add(s, k[0])) {
-            s->pending = 0;
-            s->pending_upper = s->text[s->len - 1] != k[0];
+            s->text[s->cursor - 1] = s->pending_upper ? d9_upper(k[s->pending]) : k[s->pending];
+        } else if (d9_add(s, k[4 * s->page])) {
+            s->pending = 4 * s->page;
+            s->pending_upper = s->text[s->cursor - 1] != k[s->pending];
         }
         s->pending_ms = now;
         return;
     }
     s->pending = -1;
-    int i = button == D9_Y ? 0 : button == D9_X ? 1 : button == D9_A ? 2 : 3;
+    if (button & (s->multi ? D9_Y | D9_X | D9_B | D9_L1 : D9_L1)) {
+        d9_edit(s, button, now, D9_HOLD_MS);
+        return;
+    }
+    int i = 4 * s->page + (button == D9_Y ? 0 : button == D9_X ? 1 : button == D9_A ? 2 : 3);
     switch (button) {
     case D9_Y: case D9_X: case D9_A: case D9_B:
-        if (!s->multi && i < n) d9_add(s, k[i]);
+        if (i < n) d9_add(s, k[i]);
         break;
-    case D9_L1:
-        if (s->len) s->text[--s->len] = 0;
+    case D9_R1:
+        if (s->key >= D9_STAR) s->page = (s->page + 1) % (n / 4);
+        else d9_add(s, k[n - 1]);
         break;
-    case D9_R1: d9_add(s, k[n - 1]); break;
     case D9_L2: s->shift = !s->shift; break;
     case D9_R2: d9_add(s, ' '); break;
     case D9_SEL: s->multi = !s->multi; break;
@@ -107,18 +147,24 @@ static void d9_step(d9 *s, unsigned buttons, unsigned now_ms) {
     s->held = buttons;
     d9_aim(s, buttons, now_ms);
     if (s->pending >= 0 && now_ms - s->pending_ms >= D9_MULTI_MS) s->pending = -1;
+    if (!(buttons & s->repeat)) s->repeat = 0;
+    else if (now_ms - s->repeat_ms >= s->repeat_wait) d9_edit(s, s->repeat, now_ms, D9_REPEAT_MS);
     for (unsigned b = D9_Y; b <= D9_SEL; b <<= 1)
         if (pressed & b) d9_press(s, b, now_ms);
 }
 
-// Splits text + "_" every `cols` characters; copies the last `rows` lines, returns how many.
-static int d9_tail(const d9 *s, int cols, int rows, char out[][64]) {
-    int lines = s->len / cols + 1, n = lines < rows ? lines : rows;
+// Splits the text every `cols` characters and copies up to `rows` lines: the last ones, or from the
+// cursor's line when that is further up. Returns how many, and where in them the cursor is.
+static int d9_view(const d9 *s, int cols, int rows, char out[][64], int *row, int *col) {
+    int lines = s->len / cols + 1, at = s->cursor / cols, top = lines > rows ? lines - rows : 0;
+    if (at < top) top = at;
+    int n = lines - top < rows ? lines - top : rows;
     for (int i = 0; i < n; i++) {
-        int at = (lines - n + i) * cols, left = s->len - at, take = left < cols ? left : cols;
-        memcpy(out[i], s->text + at, (size_t)take);
-        if (take < cols) out[i][take++] = '_';
+        int from = (top + i) * cols, left = s->len - from, take = left < cols ? left : cols;
+        memcpy(out[i], s->text + from, (size_t)take);
         out[i][take] = 0;
     }
+    *row = at - top;
+    *col = s->cursor % cols;
     return n;
 }

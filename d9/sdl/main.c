@@ -51,14 +51,19 @@ static void draw(const d9 *s) {
     text(small, GREY, 0, 300, 12, "Select: mode  Menu: quit");
 
     char rows[4][64];
+    int row, col, w = 0;
     box(16, 36, 480, 92, 0x0f172a);
-    for (int i = 0, n = d9_tail(s, 46, 4, rows); i < n; i++) text(big, WHITE, 0, 24, 44 + 20 * i, rows[i]);
+    for (int i = 0, n = d9_view(s, 46, 4, rows, &row, &col); i < n; i++) text(big, WHITE, 0, 24, 44 + 20 * i, rows[i]);
+    rows[row][col] = 0;
+    TTF_SizeUTF8(big, rows[row], &w, NULL);
+    box(24 + w / 2, 45 + 20 * row, 1, 18, 0xffffff); // the cursor, between two characters
 
-    for (int d = 0; d < 10; d++) {
-        int x = 16 + 106 * (d ? (d - 1) % 3 : 1), y = 140 + 50 * (d ? (d - 1) / 3 : 3);
+    for (int d = 0; d < COUNT(D9_KEYS); d++) {
+        int at = d == D9_STAR ? 9 : d == 0 ? 10 : d == D9_HASH ? 11 : d - 1; // * 0 # under 7 8 9
+        int x = 16 + 106 * (at % 3), y = 140 + 50 * (at / 3);
         box(x, y, 100, 44, d == s->key ? AIMED : KEY);
-        // the digit, then the key's characters without the digit at their end
-        snprintf(line, sizeof line, "%d %.*s", d, (int)strlen(D9_KEYS[d]) - 1, D9_KEYS[d]);
+        // the key's name, then its characters without the digit at their end, or its first four symbols
+        snprintf(line, sizeof line, "%c %.*s", "0123456789*#"[d], d < D9_STAR ? (int)strlen(D9_KEYS[d]) - 1 : 4, D9_KEYS[d]);
         for (char *c = line; s->shift && *c; c++) *c = d9_upper(*c);
         if (!d) strcpy(line, "0 space");
         text(big, WHITE, 1, x + 50, y + 22, line);
@@ -66,21 +71,29 @@ static void draw(const d9 *s) {
 
     static const struct { const char *name; int x, y; } FACE[4] = {
         {"Y", 348, 190}, {"X", 398, 140}, {"A", 448, 190}, {"B", 398, 240}}; // order = character order
-    const char *k = D9_KEYS[s->key];
-    int n = (int)strlen(k);
+    // a symbol key shows four characters at a time
+    const char *k = D9_KEYS[s->key] + 4 * s->page;
+    int n = s->key < D9_STAR ? (int)strlen(k) : 4, pending = s->pending;
+    if (s->key >= D9_STAR && pending >= 0) {
+        k = D9_KEYS[s->key] + pending / 4 * 4;
+        pending %= 4;
+    }
     for (int i = 0; i < 4; i++) {
         box(FACE[i].x, FACE[i].y, 44, 44, KEY);
         text(small, GREY, 1, FACE[i].x + 22, FACE[i].y + 11, FACE[i].name);
-        if (!s->multi && i < n) text(big, WHITE, 1, FACE[i].x + 22, FACE[i].y + 29, glyph(k[i], s->shift));
+        static const char *const EDIT[4] = {"←", "→", "type", "del"}; // multi-tap
+        if (s->multi) text(big, WHITE, 1, FACE[i].x + 22, FACE[i].y + 29, EDIT[i]);
+        else if (i < n) text(big, WHITE, 1, FACE[i].x + 22, FACE[i].y + 29, glyph(k[i], s->shift));
     }
 
     if (s->multi) {
-        int upper = s->pending >= 0 ? s->pending_upper : s->shift, at = 0;
+        int upper = pending >= 0 ? s->pending_upper : s->shift, at = 0;
         for (int i = 0; i < n; i++)
-            at += snprintf(line + at, sizeof line - (size_t)at, i == s->pending ? "[%s] " : "%s ", glyph(k[i], upper));
+            at += snprintf(line + at, sizeof line - (size_t)at, i == pending ? "[%s] " : "%s ", glyph(k[i], upper));
         text(big, WHITE, 0, 340, 300, line);
     }
-    text(small, GREY, 0, 16, 352, "L1 delete  R1 digit  L2 shift  R2 space");
+    text(small, GREY, 0, 16, 352, s->key < D9_STAR ? "L1 delete  R1 digit  L2 shift  R2 space"
+                                                   : "L1 delete  R1 more   L2 shift  R2 space");
 }
 
 // The D9 button a controller event is about, or 0. Sets *down.

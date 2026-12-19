@@ -19,10 +19,11 @@ Lay the D-pad over a phone keypad. Released, it rests on 5. Diagonals reach the 
  ←↑ 1 .,?!    ↑ 2 abc    ↑→ 3 def
  ←  4 ghi     ·  5 jkl   →  6 mno
  ←↓ 7 pqrs    ↓  8 tuv   ↓→ 9 wxyz
-              ↓↓ 0 space
+↓↓← *  '-":   ↓↓ 0 space   ↓↓→ #  (@)#
 ```
 
-Key 0 is a quick tap of DOWN, then DOWN again and hold.
+The bottom row is a quick tap of DOWN, then DOWN again and hold. That is 0. Add LEFT for `*` or
+RIGHT for `#`. Tapping DOWN twice and then holding LEFT or RIGHT works too.
 
 The D-pad only aims. It cannot type by itself, because every release lands on 5 and rolling to a
 corner passes through a neighbouring key. A second button types.
@@ -42,6 +43,16 @@ Characters per key, in order:
 |---|---|---|---|---|---|---|---|---|---|---|
 | | `.,?!1` | `abc2` | `def3` | `ghi4` | `jkl5` | `mno6` | `pqrs7` | `tuv8` | `wxyz9` | space, `0` |
 
+`*` and `#` hold the symbols, four at a time. R1 goes to the next four, and around:
+
+| Key | First four | R1 | R1 twice | R1 three times |
+|---|---|---|---|---|
+| `*` | `' - " :` | `/ ; \ *` | ``~ _ ` \|`` | |
+| `#` | `( @ ) #` | `+ & = %` | `< $ > ^` | `[ { ] }` |
+
+With `. , ? !` on key 1, that is every symbol in ASCII. Opening brackets are on the left button and
+their closing ones on the right, except `{ }`, which are top and bottom.
+
 In chorded mode the first four characters sit on the face buttons, clockwise from the left:
 
 | Character | 1st | 2nd | 3rd | 4th |
@@ -49,21 +60,34 @@ In chorded mode the first four characters sit on the face buttons, clockwise fro
 | Position | left | top | right | bottom |
 | Brick button | Y | X | A | B |
 
+In multi-tap mode only A types, so the other three edit. Everyday typing then needs just the D-pad
+and these four buttons:
+
+| Y | X | A | B |
+|---|---|---|---|
+| Cursor left | Cursor right | Next character of the key | Delete before the cursor |
+
+At the end of the text, X also finishes the current letter, so `aa` is A, X, A. Chorded mode types
+at the cursor too, but has no button to move it.
+
 ## Details still open to change
 
 These are first guesses, to be tuned on the device.
 
 | Button | Both modes |
 |---|---|
-| L1 | Backspace |
-| R1 | Digit of the aimed key (the only chorded way to 1, 7 and 9) |
+| L1 | Delete before the cursor |
+| R1 | Digit of the aimed key (the only chorded way to 1, 7 and 9). On `*` and `#`, the next four symbols |
 | L2 | Shift, for the next letter only |
 | R2 | Space, without aiming at 0 |
 | Select | Switch mode |
 
-- **Zero:** the first tap of DOWN lasts at most 250 ms and the second starts within 250 ms of its
+- **Repeat:** delete and the cursor buttons repeat while held, after 400 ms and then every 45 ms.
+  Pressing another button stops it.
+- **Bottom row:** the first tap of DOWN lasts at most 250 ms and the second starts within 250 ms of its
   release. If a button typed something during the first tap, it does not count, so `t` then `u`
-  on key 8 stays `tu`. Key 0 lasts while the D-pad reads exactly DOWN.
+  on key 8 stays `tu`. The row lasts until the D-pad is released, so the thumb can roll between
+  `*`, 0 and `#`.
 - **Multi-tap:** a letter is final after 800 ms without a press, when the aim changes, or when
   another button is pressed. So a double letter needs either a pause or a quick release and re-aim.
 - **Face button order:** left, top, right, bottom is also Steam's classic Daisywheel order (X, Y,
@@ -151,7 +175,7 @@ not a full patent search.
 
 Not found in this search, which does not prove it is new:
 
-- tap-then-hold DOWN for 0, so all ten phone keys fit on a D-pad
+- tap-then-hold DOWN for the bottom row, so all twelve phone keys fit on a D-pad
 - chorded and multi-tap on the same keypad, switched by a setting
 - a shared test file that defines the method, so others can build compatible versions
 
@@ -213,7 +237,7 @@ adb push "d9/sdl/D9 SDL.pak" /mnt/SDCARD/Tools/tg5040/
 d9/pocket/build.sh --deploy                           # "d9/pocket/D9 PocketJS.pak", pushed over adb
 ```
 
-**Not in the first version:** saving notes, moving the cursor, word prediction, a speed test, and
+**Not in the first version:** saving notes, word prediction, a speed test, and
 anything for MeshCore.
 
 ## Sources

@@ -1,7 +1,7 @@
 // Runs the shared cases and the checks they cannot express: bun test d9/pocket
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { B, D9, MAX, tail } from "./d9.ts";
+import { B, D9, MAX, view } from "./d9.ts";
 
 function play(multi: boolean, input: string): string {
   const d9 = new D9();
@@ -29,7 +29,16 @@ readFileSync(`${import.meta.dir}/../cases.txt`, "utf8").split("\n").forEach((lin
   cases++;
   test(`line ${i + 1}: ${m[1]} ${m[2]}`, () => expect(play(m[1] === "multi", m[2])).toBe(m[3]));
 });
-test("all cases were read", () => expect(cases).toBe(51));
+test("all cases were read", () => expect(cases).toBe(113));
+
+test("held L1 on the first step does not delete", () => {
+  const d9 = new D9();
+  d9.text = "jj";
+  d9.cursor = 2;
+  d9.step(B.L1, 0);
+  d9.step(B.L1, 1000);
+  expect(d9.text).toBe("jj");
+});
 
 test("held A on the first step does not type", () => {
   const d9 = new D9();
@@ -65,10 +74,15 @@ test("text stops at 512 and backspace still works", () => {
   expect(d9.text.length).toBe(511);
 });
 
-test("tail keeps the newest lines and the caret", () => {
-  const lines = tail("j".repeat(511), 46, 4); // 511 + caret = 11 * 46 + 6
-  expect(lines.length).toBe(4);
-  expect(lines[0].length).toBe(46);
-  expect(lines[3]).toBe("jjjjj_");
-  expect(tail("", 46, 4)).toEqual(["_"]);
+test("view shows four lines with the cursor in them", () => {
+  const text = "j".repeat(511); // 11 lines of 46, then 5
+  const at = (cursor: number) => { const v = view(text, cursor, 46, 4); return [v.lines.length, v.row, v.col]; };
+  expect(view(text, 511, 46, 4).lines[3]).toBe("jjjjj");
+  expect(at(511)).toEqual([4, 3, 5]);
+  expect(at(9 * 46)).toEqual([4, 1, 0]);
+  expect(at(7 * 46 + 10)).toEqual([4, 0, 10]);
+  expect(at(0)).toEqual([4, 0, 0]);
+  expect(view(text, 0, 46, 4).lines[3].length).toBe(46);
+  expect(view("", 0, 46, 4)).toEqual({ lines: [""], row: 0, col: 0 });
+  expect(view("j".repeat(46), 46, 46, 4)).toEqual({ lines: ["j".repeat(46), ""], row: 1, col: 0 });
 });
