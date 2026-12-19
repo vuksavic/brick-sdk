@@ -101,7 +101,7 @@ static void d9_press(d9 *s, unsigned button, unsigned now) {
     }
 }
 
-// Call on every input change and once per frame; `now_ms` may wrap.
+// Call once per frame with the buttons held now, and in between only if one changed twice. `now_ms` may wrap.
 static void d9_step(d9 *s, unsigned buttons, unsigned now_ms) {
     unsigned pressed = buttons & ~s->held;
     s->held = buttons;

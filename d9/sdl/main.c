@@ -125,6 +125,7 @@ int main(int argc, char **argv) {
     ren = win ? SDL_CreateRenderer(win, -1, 0) : NULL;
     if (!ren) return fail("window");
     printf("controller: %s\n", SDL_GameControllerName(pad));
+    SDL_Joystick *joy = SDL_GameControllerGetJoystick(pad); // Vol has no controller name, only raw buttons
 
     d9 s, drawn; // drawn: the state on screen
     d9_init(&s);
@@ -139,7 +140,8 @@ int main(int argc, char **argv) {
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = 0;
             if (e.type == SDL_JOYBUTTONDOWN && (e.jbutton.button == 13 || e.jbutton.button == 14)) menu = 0; // Vol-, Vol+
-            if (e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE) menu = 1;
+            if (e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE)
+                menu = !SDL_JoystickGetButton(joy, 13) && !SDL_JoystickGetButton(joy, 14); // Vol may go down first
             if (e.type == SDL_CONTROLLERBUTTONUP && e.cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE && menu) running = 0;
 
             // One step per frame, so the aim counts before a button pressed with it.
