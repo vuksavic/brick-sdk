@@ -22,7 +22,7 @@ static void box(int x, int y, int w, int h, unsigned rgb) {
 static void text(TTF_Font *f, SDL_Color c, int centred, int x, int y, const char *str) {
     SDL_Surface *s = TTF_RenderUTF8_Blended(f, str, c);
     if (!s) return;
-    SDL_Texture *t = SDL_CreateTextureFromSurface(ren, s); // ponytail: no glyph cache, about 30 short strings a frame
+    SDL_Texture *t = SDL_CreateTextureFromSurface(ren, s); // ponytail: no glyph cache, about 30 short strings a draw
     SDL_Rect to = {x * 2, y * 2, s->w, s->h};
     if (centred) {
         to.x -= s->w / 2;
@@ -126,8 +126,9 @@ int main(int argc, char **argv) {
     if (!ren) return fail("window");
     printf("controller: %s\n", SDL_GameControllerName(pad));
 
-    d9 s;
+    d9 s, drawn; // drawn: the state on screen
     d9_init(&s);
+    memset(&drawn, 0, sizeof drawn); // differs from s, so the first frame draws
     // SDL reports buttons still held from launching the app in the first batch of events, so there
     // is no step before it: d9.h does not type on its first step.
     unsigned held = 0;
@@ -154,8 +155,11 @@ int main(int argc, char **argv) {
             changed |= bit;
         }
         d9_step(&s, held, SDL_GetTicks());
-        draw(&s);
-        SDL_RenderPresent(ren);
+        if (memcmp(&s, &drawn, sizeof s)) { // drawing text costs half a core if done every frame
+            draw(&s);
+            SDL_RenderPresent(ren);
+            memcpy(&drawn, &s, sizeof s);
+        }
         SDL_Delay(16);
     }
     printf("quit\n");

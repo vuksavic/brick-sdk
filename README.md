@@ -28,7 +28,7 @@ What works on the device:
 | `audiotest/` | SDL audio underrun probe, used to debug audio |
 | `pocket/` | Scripts that build the PocketJS, applet and MicroTS paks from the checkouts below |
 | `pspman/` | `PSPMAN.pak` launcher and a test FLAC |
-| `d9/` | D9, phone-keypad typing on the D-pad: the method, its prior art and the build design |
+| `d9/` | D9, phone-keypad typing on the D-pad: the method, its prior art, and the same screen in SDL2 and PocketJS |
 | `docs/` | Design and plan for each PocketJS step |
 | `.tools/bun-1.4.2/` | Pinned bun (the global 1.3.9 fails `pocket host export`), not tracked |
 
@@ -62,6 +62,7 @@ Paks land in `/mnt/SDCARD/Tools/tg5040/` and show up under NextUI **Tools**. Eac
 ```sh
 cd hello && make pak && adb push Hello.pak /mnt/SDCARD/Tools/tg5040/
 make host && ./hello-host 3          # desktop sanity check
+make -C d9/sdl pak && adb push "d9/sdl/D9 SDL.pak" /mnt/SDCARD/Tools/tg5040/   # from the repository root
 ```
 
 ### Screen mirroring
@@ -79,6 +80,7 @@ Close mpv or press Ctrl-C to stop. View only; no input forwarding.
 pocket/build.sh --deploy             # Tools → PocketJS (hello app; Menu quits)
 pocket/build-applets.sh --deploy     # Tools → Hacker News, GitHub
 pocket/build-microts.sh --deploy     # Tools → MicroTS Lab
+d9/pocket/build.sh --deploy          # Tools → D9 PocketJS
 ```
 
 The scripts call pocketjs's `tools/trimui-brick.ts`. The first build pulls the device's
