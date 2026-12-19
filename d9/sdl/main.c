@@ -7,7 +7,7 @@ static void draw(const d9 *s) {
     snprintf(line, sizeof line, "D9  %s%s", s->multi ? "multi-tap" : "chorded", s->shift ? "  SHIFT" : "");
     text(big, WHITE, 0, 16, 10, line);
     text(small, GREY, 0, 300, 12, "Select: mode  Menu: quit");
-    text_box(s, 4);
+    text_box(s, 36, 4);
     keypad(s, 140, 44);
 }
 

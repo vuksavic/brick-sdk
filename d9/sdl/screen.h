@@ -47,15 +47,15 @@ static const char *glyph(char c, int upper) {
 
 #define BOX_H(rows) (12 + 20 * (rows))
 
-// The text around the cursor, under the title line.
-static void text_box(const d9 *s, int rows) {
+// The text around the cursor, from `top` down.
+static void text_box(const d9 *s, int top, int rows) {
     char lines[16][D9_COLS + 1];
     int row, col, w = 0;
-    box(16, 36, 480, BOX_H(rows), PANEL);
-    for (int i = 0, n = d9_view(s, rows, lines, &row, &col); i < n; i++) text(big, WHITE, 0, 24, 44 + 20 * i, lines[i]);
+    box(16, top, 480, BOX_H(rows), PANEL);
+    for (int i = 0, n = d9_view(s, rows, lines, &row, &col); i < n; i++) text(big, WHITE, 0, 24, top + 8 + 20 * i, lines[i]);
     lines[row][col] = 0;
     TTF_SizeUTF8(big, lines[row], &w, NULL);
-    box(24 + w / 2, 45 + 20 * row, 1, 18, 0xffffff); // the cursor, between two characters
+    box(24 + w / 2, top + 9 + 20 * row, 1, 18, 0xffffff); // the cursor, between two characters
 }
 
 // The twelve keys and the four face buttons, in rows `h` high from `top` down, and what the buttons do now.
@@ -148,6 +148,7 @@ static int screen_open(const char *title) {
 }
 
 enum { GO_ON, MENU, QUIT };
+static int start_tapped; // Start went down and soon up again, with no other button pressed; the app clears this
 
 // Reads this frame's events into *held, the buttons held now. `s` is the text being typed, or NULL.
 // The caller steps `s` once after this, so the aim counts before a button pressed with it.
@@ -156,6 +157,7 @@ enum { GO_ON, MENU, QUIT };
 // before it: d9.h does not type on its first step.
 static int read_buttons(unsigned *held, d9 *s) {
     static int menu; // held, and not used with Vol, NextUI's brightness shortcut
+    static unsigned start; // when Start went down, 0 once another button was pressed
     unsigned changed = 0; // buttons that changed since the last step
     int result = GO_ON;
     SDL_Event e;
@@ -175,6 +177,8 @@ static int read_buttons(unsigned *held, d9 *s) {
         }
         *held ^= bit;
         changed |= bit;
+        if (down) start = bit == D9_ST ? e.common.timestamp | 1 : 0;
+        else if (bit == D9_ST && start && e.common.timestamp - start < D9_HOLD_MS) start_tapped = 1;
     }
     return result;
 }

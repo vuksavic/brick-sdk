@@ -36,7 +36,7 @@ static void draw_note(const d9 *s, const char *problem) {
         text(big, WHITE, 0, 16, 10, line);
         text(small, GREY, 0, 300, 12, "Select: mode  Menu: notes");
     }
-    text_box(s, 8);
+    text_box(s, 36, 8);
     keypad(s, 214, 32);
 }
 
