@@ -19,7 +19,7 @@ Lay the D-pad over a phone keypad. Released, it rests on 5. Diagonals reach the 
  ←↑ 1 .,?!    ↑ 2 abc    ↑→ 3 def
  ←  4 ghi     ·  5 jkl   →  6 mno
  ←↓ 7 pqrs    ↓  8 tuv   ↓→ 9 wxyz
-↓↓← *  '-":   ↓↓ 0 space   ↓↓→ #  (@)#
+↓↓← *  '-":   ↓↓ 0 sp ↩    ↓↓→ #  (@)#
 ```
 
 The bottom row is a quick tap of DOWN, then DOWN again and hold. That is 0. Add LEFT for `*` or
