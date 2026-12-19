@@ -1,8 +1,7 @@
 # TrimUI Brick development
 
 Native apps for the TrimUI Brick (Allwinner A133P, aarch64, PowerVR GE8300, 1024x768) running
-NextUI. Everything here runs as a NextUI **Tools pak** from the SD card; the stock kernel and
-firmware are untouched.
+NextUI. Everything here runs as a NextUI **Tools pak** from the SD card.
 
 What works on the device:
 
