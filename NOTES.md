@@ -543,6 +543,15 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
   `pocketjs/` and `applets/`). `pocket/*.sh` now wrap pocketjs's `tools/trimui-brick.ts` via
   `pocket/env.sh` (`POCKETJS_DIR`, `POCKET_APPLETS_DIR`); `pocket/launch.sh` dropped (lives in
   pocketjs `programs/trimui-brick/launch.sh`). All three scripts rebuilt the paks after the move.
+- 2026-12-19: D9 typing screen, SDL version (`d9/sdl`, plan `docs/2026-12-19-d9-plan.md`), runs from
+  Tools → D9 SDL at about 12% of one core. Checked with events written to `/dev/input/event3`, not
+  with thumbs: all ten keys, `hello` in both modes, shift, delete, digit, space, A held through the
+  launch types nothing, Menu+Vol stays in the app, Menu quits to NextUI. Still open: that the
+  printed Y/X/A/B sit on codes 307/308/305/304, which needs a person pressing them.
+  - The toolchain image has SDL2_ttf's library and header but no `SDL2_ttf.pc`: link `-lSDL2_ttf`.
+  - SDL reports buttons already held at launch as presses in the first event batch.
+  - This adbd has no `exec-out`: copy `/dev/fb0` to a file, then `adb pull`. A static binary from the
+    toolchain image stops with `FATAL: kernel too old`; dynamic ones run.
 
 ## Sources
 
