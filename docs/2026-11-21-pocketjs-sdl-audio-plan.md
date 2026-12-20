@@ -1,6 +1,6 @@
 # PocketJS Audio on the Brick via SDL2 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans. Steps use checkbox (`- [ ]`) syntax.
+AI agents: follow the `superpowers:executing-plans` skill, one task at a time. Tick each box when its step is done.
 
 **Goal:** `globalThis.audio` (`audio.pcm` playback) on the Brick through SDL2 audio; the hello app beeps per button.
 

@@ -2,7 +2,7 @@
 
 Writes plain text notes on the TrimUI Brick with [D9](../d9/), the D-pad keypad. Tools → Notepad.
 
-**The list** shows the newest note first, named by its first line.
+The list shows the newest note first, named by its first line.
 
 | Button | List | Note |
 |---|---|---|
@@ -17,14 +17,14 @@ Writes plain text notes on the TrimUI Brick with [D9](../d9/), the D-pad keypad.
 That is multi-tap mode, the one it starts in. A new line is the second character of key 0: tap DOWN,
 hold DOWN, press A twice.
 
-**Saving** is automatic: one second after the last change, and on leaving the note or the app. If it
+Saving is automatic: one second after the last change, and on leaving the note or the app. If it
 fails, the note stays open and says why, and pressing Menu again leaves without saving. A note
 with no text is removed.
 
-**The files** are `/mnt/SDCARD/Notes/*.txt`, named by the time they were made. Any `.txt` file put
-there shows up too. A note can have 8192 characters, and only the ones D9 can type (ASCII). Other files
-are listed but do not open, because saving them from here would lose something. Windows line ends become
-plain ones when such a note is changed.
+Notes are `/mnt/SDCARD/Notes/*.txt`, named by the time they were made, and any other `.txt` file you put
+there shows up too. The limit is 8192 characters. A longer file, or one with characters D9 cannot type
+(anything outside ASCII), is listed but does not open, because saving it from here would lose something.
+Changing a note with Windows line ends turns them into plain ones.
 
 ```sh
 make test   # the note files

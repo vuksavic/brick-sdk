@@ -1,6 +1,6 @@
 # Pocket Applets (HN, GitHub) on the Brick Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans. Steps use checkbox (`- [ ]`) syntax.
+AI agents: follow the `superpowers:executing-plans` skill, one task at a time. Tick each box when its step is done.
 
 **Goal:** Tools → Hacker News and Tools → GitHub run the official applets on the Brick.
 

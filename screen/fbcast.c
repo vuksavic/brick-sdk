@@ -60,7 +60,7 @@ int main(int argc, char **argv) {
         perror("fb0");
         return 1;
     }
-    // ponytail: assumes packed 32 bpp, bytes B,G,R,X in memory (true on the Brick).
+    // assumes packed 32 bpp, bytes B,G,R,X in memory (true on the Brick).
     // That is VENC_PIXEL_ARGB to the encoder; VENC_PIXEL_BGRA swaps red and blue (measured).
     if (v.bits_per_pixel != 32 || f.line_length != v.xres * 4 || v.blue.offset != 0 || v.red.offset != 16) {
         fprintf(stderr, "unsupported framebuffer layout\n");

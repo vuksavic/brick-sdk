@@ -122,7 +122,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
     the emulator stutters.
   - Laptop receiver (Python): 6% of one core at 35 fps. Not a bottleneck; inflate and memcpy
     run in C (zlib-ng). Rewriting it in Rust would not change the frame rate.
-  - Bug in v3 (user report): a 3 s in-game walk showed up late and took ~7 s in mpv.
+  - Bug in v3: a 3 s in-game walk showed up late and took ~7 s in mpv.
     - Not the device: game presents 60.4 flips/s alone, 58.6 with fbcast at cap 60
       (`flips` counter = yoffset changes polled every 1 ms).
     - Not mpv: takes 63 fps of 1024x768 bgr24 into a window (vsync), 720 fps with `--vo=null`.
@@ -195,7 +195,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
 
 - Stock firmware: believed to be `Apps/<name>/` on SD with `launch.sh` + `config.json`.
   UNVERIFIED, from memory only.
-- NextUI (V, from repo `skeleton/`): user's Brick runs NextUI. Platform dirs are
+- NextUI (V, from repo `skeleton/`): this Brick runs NextUI. Platform dirs are
   `desktop h700 tg5040 tg5050`; no tg3040, so the Brick is **tg5040** in NextUI.
   A tool pak = folder `<SD>/Tools/tg5040/<Name>.pak/` containing `launch.sh` + binary,
   shown in the Tools menu. Emulator paks go in `<SD>/Emus/tg5040/`. Built-in Battery.pak
@@ -270,7 +270,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
 - Verified on device: app visible (draws on NextUI's visible page, yoffset 768), every button
   highlights its label and clears on release, **Menu quits to NextUI with exit 0**, missing
   bundle exits 1 with `pocket-trimui-brick: No such file or directory (os error 2)`.
-- Button mapping confirmed by the user (PSP-style, intended): **A = CIRCLE (confirm),
+- Button mapping confirmed by pressing each one (PSP-style, intended): **A = CIRCLE (confirm),
   B = CROSS, X = TRIANGLE, Y = SQUARE**, L1/R1 = LTRIGGER/RTRIGGER, Select/Start.
 - **Performance (CPU raster, fbdev): ~21 frames/s** (1410 frames in 67 s incl. startup),
   **100% of one core**, single thread, 9 MB RSS. Not yet a proven CPU ceiling: the program
@@ -331,7 +331,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
 
   Interval 1 did not halve the rate: no double pacing with the tick schedule. All three
   exited 0 on Menu. **Menu+Vol changes brightness and the app stays** on the GPU path
-  (confirmed by the user). GPU frames match the CPU frame (fbcast capture, PSNR 65-69 dB = encoder
+  (tried by hand). GPU frames match the CPU frame (fbcast capture, PSNR 65-69 dB = encoder
   noise; same layout, colours, orientation). fbcast captures the GPU path fine (SDL's mali
   driver presents through fb0).
 - SDL's own stdout lines (`MALI_CreateWindow`, `SDL_UDEV_DEVICEADDED`...) land in `log.txt`
@@ -356,7 +356,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
 - Device: SDL uses **ALSA** (`libasound.so.2`, card `audiocodec`):
   `audio: SDL alsa 44100 Hz 2 ch, 1024 frames per buffer`.
 - **Measured** (hello app: a beep per button, 14 pitches, through `createWavPlayer().loadPcm()`):
-  beeps audible in both modes (user); app-side underruns 0; GPU mode 18% of one core with
+  beeps audible in both modes; app-side underruns 0; GPU mode 18% of one core with
   audio open (13% without), `--cpu` 102% at 20.5 fps; both exit 0 on Menu. Files in
   `pocketjs/.pocket-build/validation/trimui-audio/run1/`.
 - **Underrun hunt (2026-11-22)**, probe `audiotest/` (SDL audio alone over adb, no display):
@@ -382,7 +382,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
     to ~100 ms after it is triggered. Added to `platforms/linux/alsa`: `open_latency`,
     `underruns()`. `build.sh` pulls `/usr/lib/libasound.so.2` too.
 - Open (old note): ALSA logs `snd_pcm_recover) underrun occurred` 3-4 times per run (SDL's audio thread
-  late for a 23 ms period; not heard by the user). If clicks show up, try a 2048-frame buffer.
+  late for a 23 ms period; not audible). If clicks show up, try a 2048-frame buffer.
 - **L2/R2**: the Brick reports them as ABS_Z/ABS_RZ (axes 2/5, -32768/32767), which the
   PocketJS evdev decoder dropped. Added `Decoder`/`Evdev::set_axis_buttons` in
   `platforms/linux/evdev` (an axis presses a button past the middle of its range); the
@@ -397,7 +397,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
   PPSSPP memory stick: `Emus/tg5040/PSP.pak/PPSSPP/.config/ppsspp/PSP/GAME/PSPMAN/` (keeps
   `assets/japanese.pjpf` beside the EBOOT). Music: `.../ppsspp/PSP/MUSIC/` (a 20 s test tone,
   `pspman/test-tone.flac`). Launcher: `pspman/PSPMAN.pak` → `Tools/tg5040/PSPMAN.pak`, which
-  execs `PSP.pak/launch.sh` with the EBOOT path. **Works** (user, 2026-11-21).
+  execs `PSP.pak/launch.sh` with the EBOOT path. **Works** (2026-11-21).
 
 ## Pocket Nexus family: recon for the Brick (2026-11-21)
 
@@ -456,7 +456,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
     makes the generated app the runtime's guest (`microts::runtime::AotGuest`, `BrickHost`) and
     boots it with `Runtime::boot_aot_deferred`; no package, no QuickJS. Same display/GPU/input.
   - `pocket/build-microts.sh [--deploy]` → `Tools/tg5040/MicroTS Lab.pak`.
-  - **Works**: renders, input works (user pressed; value 2), 59 fps (4066 ticks / 69 s),
+  - **Works**: renders, input works (value 2 after presses), 59 fps (4066 ticks / 69 s),
     **18% of one core** (JS hello with audio: 18%), exit 0. Capture in
     `pocketjs/.pocket-build/validation/brick-microts/run1/`.
 - **Pocket3D**: not one engine. Device kernels for GE (PSP), GXM (Vita), PICA200 (3DS) plus
@@ -505,13 +505,13 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
   Hello now also changes colour on D-pad and L2/R2.
 - 2026-11-21: PocketJS step 1 done (plan `docs/2026-11-21-pocketjs-fbdev-plan.md`): hello app
   runs from Tools → PocketJS at ~21 fps on CPU/fbdev, all buttons + Menu quit verified on device.
-  Fresh review: 1 important fixed (Menu+Vol), 5 minors deferred (listed under PocketJS section).
+  Code review: one important bug fixed (Menu+Vol), five minor ones left for later (listed under PocketJS section).
   Merged into local `main` of `pocketjs/` (632a5cb..0c87e51, fast-forward), branch deleted.
   Upstream PR not opened. Repo rules for one: see `pocketjs/CLAUDE.md`; no PR template.
 - 2026-11-21: PocketJS step 2 (GPU) on branch `trimui-gpu` (kept, not merged; 52d5b99..2b98c79): GLES2 through SDL2, ~60 fps at 13%
   of one core (CPU path: 21 fps at 99%). `--cpu`/`--vsync` A/B via `args.txt`.
 - 2026-11-21: Steps 2 + 3 merged into local `main` of `pocketjs/` (fast-forward 0c87e51..326832c),
-  branches `trimui-gpu`/`trimui-audio` deleted. No upstream pull. PSPMAN works under PPSSPP (user).
+  branches `trimui-gpu`/`trimui-audio` deleted. No upstream pull. PSPMAN works under PPSSPP.
 - 2026-11-21: PocketJS step 3 (audio) on branch `trimui-audio`: `audio.pcm` through SDL2
   audio (ALSA), beeps verified in GPU and `--cpu` modes; L2/R2 mapped to ZL/ZR. PSPMAN
   installed under PPSSPP (Tools → PSPMAN), untested.
@@ -524,7 +524,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
   326832c..c07d161), branches `brick-applets`/`brick-microts` deleted. `applets/` keeps its local
   `brick` branch (its Pocket Shell's PocketJS points at our tree; nothing pushed).
 - 2026-11-21: Pocket Applets: Hacker News works on the Brick (GitHub stops at token sign-in;
-  skipped by the user). MicroTS: the AOT lab runs compiled, no JS engine, 59 fps / 18% CPU.
+  not pursued). MicroTS: the AOT lab runs compiled, no JS engine, 59 fps / 18% CPU.
   Branches `brick-applets`, `brick-microts` in `pocketjs/`; `brick` in `applets/` (local).
 - 2026-11-21: Adopted SDL GameController (Xbox 360) naming + `SDL_GAMECONTROLLERCONFIG`
   override in `launch.sh` for Select/Start. hello prints GUID + active mapping at startup,
@@ -536,7 +536,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
   change dropped (contract fills the panel), MicroTS build fixed for upstream's generator
   (`extern crate alloc`), `tools/trimui-brick.ts` (`libs`/`build`/`pak`) + program README +
   in-repo `launch.sh`. Host checks green; device re-run of `b0091ac`: PocketJS 57.6 fps 0 underruns,
-  HN 60 fps, MicroTS 58.6 fps, all exit 0 (user confirmed visuals). PR body:
+  HN 60 fps, MicroTS 58.6 fps, all exit 0, picture checked by eye. PR body:
   `pocket/pr-trimui-brick.md`; logs in `pocketjs/.pocket-build/validation/feat-trimui-brick/run1/`.
 - 2026-11-30: This directory became its own git repo. The clones moved out: `pocketjs/` →
   `~/Projects/pocketjs`, `applets/` → `~/Projects/pocket-applets` (older entries above still say
@@ -549,7 +549,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
   thumbs: all ten keys, `hello` in both modes, shift, delete, digit, space, A held through the
   launch types nothing, Menu+Vol stays in the app, Menu quits to NextUI. Still open: that the
   printed Y/X/A/B sit on codes 307/308/305/304, which needs a person pressing them.
-  - Which of the two feels faster is for the owner to say after trying both.
+  - Which of the two feels faster is not decided yet.
   - SDL_ttf text is expensive: redrawing 30 strings every frame took 49% of a core, so the SDL app
     draws only when something changed. BusyBox `top` shows the share of all cores, not of one.
   - Holding Vol first and then pressing Menu is also a brightness shortcut, so the SDL app checks both

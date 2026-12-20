@@ -1,6 +1,6 @@
 # Pocket Applets on the TrimUI Brick: Hacker News and GitHub
 
-Status: approved by the user (2026-11-21: "go ahead with hn and github"). Facts: `../NOTES.md`
+Status: approved 2026-11-21. Facts: `../NOTES.md`
 ("Pocket Nexus family: recon").
 
 ## Intent

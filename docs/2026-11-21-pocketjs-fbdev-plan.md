@@ -1,6 +1,7 @@
 # PocketJS on the TrimUI Brick (fbdev, CPU) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+AI agents: follow the `superpowers:subagent-driven-development` skill (preferred) or `superpowers:executing-plans`,
+one task at a time. Tick each box when its step is done.
 
 **Goal:** A PocketJS app runs full-screen on the Brick from NextUI's Tools menu, driven by the Brick's buttons, and Menu returns to NextUI.
 
@@ -10,7 +11,7 @@
 
 **Spec:** `/home/vuk/Projects/trimui-brick/docs/2026-11-21-pocketjs-fbdev-design.md`. Device facts: `/home/vuk/Projects/trimui-brick/NOTES.md`.
 
-**Deviation from the spec (needs the user's OK):** the spec says "use an existing sample app" and lists "writing our own app" as a non-goal. Every sample in `apps/` declares builtin hosts and a PSP-style viewport (`fixed: { logical: [480, 272], presentation: "integer-fit" }`), while the Brick contract offers 512x384 `native`. So Task 3 adds a ~40-line test app instead: one screen that highlights held buttons. It doubles as the on-device button check.
+**Deviation from the spec:** the spec says "use an existing sample app" and lists "writing our own app" as a non-goal. Every sample in `apps/` declares builtin hosts and a PSP-style viewport (`fixed: { logical: [480, 272], presentation: "integer-fit" }`), while the Brick contract offers 512x384 `native`. So Task 3 adds a ~40-line test app instead: one screen that highlights held buttons. It doubles as the on-device button check.
 
 ## Global Constraints
 
@@ -145,6 +146,6 @@ dev=$(awk '/^N: Name="TRIMUI Player1"/{f=1} f && /^H: Handlers=/{for(i=1;i<=NF;i
 - [ ] **Step 1:** Write both scripts; run `./build.sh --deploy`. Expected: pak on the SD card (`adb shell ls /mnt/SDCARD/Tools/tg5040/PocketJS.pak` lists 3 files).
 - [ ] **Step 2:** Resolver check on the device: `adb shell` the awk line. Expected: `/dev/input/event3`.
 - [ ] **Step 3 (Review Focus 5):** `adb shell 'cd /mnt/SDCARD/Tools/tg5040/PocketJS.pak && ./pocket-trimui-brick --check --package app.pkb'` prints `package admitted`. Then `./pocket-trimui-brick --check --package missing.pkb; echo exit=$?` prints a `pocket-trimui-brick:` error and `exit=1`.
-- [ ] **Step 4:** Ask the user to open Tools → PocketJS. While it runs, capture the screen with `/home/vuk/Projects/trimui-brick/screen/fbcast` (headless receiver, as in NOTES) and view one frame as PNG. Expected (Review Focus 3): the hello app is visible, not NextUI.
-- [ ] **Step 5:** Ask the user to press each button. Expected: matching label highlights. A captured frame shows at least one highlight. Then the user presses Menu. Expected (Review Focus 4): back in NextUI. `log.txt` ends with `completed N logical ticks; 1024x768; trimui-brick`.
-- [ ] **Step 6:** Measure and record in `NOTES.md`: time from launch to first frame (user stopwatch or log timestamps), tick rate held (from `log.txt` ticks vs runtime), CPU use of the process (`/proc/<pid>/stat` over 5 s), any tearing seen. Add a dated log entry.
+- [ ] **Step 4:** Open Tools → PocketJS. While it runs, capture the screen with `/home/vuk/Projects/trimui-brick/screen/fbcast` (headless receiver, as in NOTES) and view one frame as PNG. Expected (Review Focus 3): the hello app is visible, not NextUI.
+- [ ] **Step 5:** Press each button. Expected: matching label highlights. A captured frame shows at least one highlight. Then press Menu. Expected (Review Focus 4): back in NextUI. `log.txt` ends with `completed N logical ticks; 1024x768; trimui-brick`.
+- [ ] **Step 6:** Measure and record in `NOTES.md`: time from launch to first frame (stopwatch or log timestamps), tick rate held (from `log.txt` ticks vs runtime), CPU use of the process (`/proc/<pid>/stat` over 5 s), any tearing seen. Add a dated log entry.

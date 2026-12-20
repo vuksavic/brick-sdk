@@ -6,7 +6,7 @@ Status: draft for approval (2026-11-21). Facts referenced here are in `../NOTES.
 
 Get PocketJS apps running on the Brick under NextUI, launched from the Tools menu like
 any other pak. Step 1 uses the existing CPU-rendering Linux path; GPU rendering is a later
-step and is out of scope here (user's decision).
+step and is out of scope here.
 
 ## Goals
 

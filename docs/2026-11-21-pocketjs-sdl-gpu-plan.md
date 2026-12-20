@@ -1,6 +1,7 @@
 # PocketJS GPU Rendering on the Brick via SDL2 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+AI agents: follow the `superpowers:subagent-driven-development` skill (preferred) or `superpowers:executing-plans`,
+one task at a time. Tick each box when its step is done.
 
 **Goal:** `pocket-trimui-brick` renders through PocketJS's GLES2 renderer in an SDL2 window on the Brick, at about 60 fps, with step 1's CPU path kept behind `--cpu`.
 
@@ -86,6 +87,6 @@ fn sdl_display_is_a_device_owned_rgba_primary_panel() {
 - Consumes: Task 1's binary, `--cpu`, `--vsync`, `display: SDL2 GLES2 (swap interval N)` log line.
 
 - [ ] **Step 1:** `./build.sh --deploy`. Expected: cross link succeeds (if the linker rejects the GL library's own unresolved deps such as `libIMGegl.so`, rule: add `-C link-arg=-Wl,--allow-shlib-undefined` for the aarch64 target only, ledger it); `aarch64` ELF; 3 files pushed.
-- [ ] **Step 2 (Review Focus 2):** over adb with the user in NextUI's menu: `adb shell 'cd /mnt/SDCARD/Tools/tg5040/PocketJS.pak && ./pocket-trimui-brick --check --package app.pkb'` → `package admitted`.
-- [ ] **Step 3 (Review Focus 3, 4, 5):** for each mode (`args.txt` empty, `--vsync`, `--cpu`; written via `adb shell`): the user launches Tools → PocketJS, holds one button, waits ~20 s, presses Menu. During the run, sample CPU use (`/proc/<pid>/stat`, 5 s) and capture one frame with `screen/fbcast` (headless receiver, as in NOTES). After quit, read `log.txt`: compute frames/s from `completed N logical ticks` over `end - start`; expect `exit=0`. Expected: default mode ≥ 55 fps; GPU frames match the CPU frame's layout and colours (held button highlighted in both). In the default-mode run, the user also does Menu+Vol once before quitting: brightness changes, app stays.
+- [ ] **Step 2 (Review Focus 2):** over adb, with the Brick in NextUI's menu: `adb shell 'cd /mnt/SDCARD/Tools/tg5040/PocketJS.pak && ./pocket-trimui-brick --check --package app.pkb'` → `package admitted`.
+- [ ] **Step 3 (Review Focus 3, 4, 5):** for each mode (`args.txt` empty, `--vsync`, `--cpu`; written via `adb shell`): launch Tools → PocketJS, hold one button, wait ~20 s, press Menu. During the run, sample CPU use (`/proc/<pid>/stat`, 5 s) and capture one frame with `screen/fbcast` (headless receiver, as in NOTES). After quit, read `log.txt`: compute frames/s from `completed N logical ticks` over `end - start`; expect `exit=0`. Expected: default mode ≥ 55 fps; GPU frames match the CPU frame's layout and colours (held button highlighted in both). In the default-mode run, also press Menu+Vol once before quitting: brightness changes, app stays.
 - [ ] **Step 4:** Record in `NOTES.md` (PocketJS section + dated log line): fps and CPU per mode, whether `--vsync` changed fps/tearing, link quirks met. Leave `args.txt` empty on the device.

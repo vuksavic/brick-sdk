@@ -25,7 +25,7 @@ static void box(int x, int y, int w, int h, unsigned rgb) {
 static void text(TTF_Font *f, SDL_Color c, int centred, int x, int y, const char *str) {
     SDL_Surface *s = TTF_RenderUTF8_Blended(f, str, c);
     if (!s) return;
-    SDL_Texture *t = SDL_CreateTextureFromSurface(ren, s); // ponytail: no glyph cache, about 30 short strings a draw
+    SDL_Texture *t = SDL_CreateTextureFromSurface(ren, s); // no glyph cache, about 30 short strings a draw
     SDL_Rect to = {x * 2, y * 2, s->w, s->h};
     if (centred) {
         to.x -= s->w / 2;
@@ -133,7 +133,7 @@ static int fail(const char *what) {
 static int screen_open(const char *title) {
     setvbuf(stdout, NULL, _IOLBF, 0); // keep the log even if we crash
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) return fail("SDL_Init");
-    SDL_GameController *pad = NULL; // ponytail: no hotplug, the handheld's pad is always there
+    SDL_GameController *pad = NULL; // no hotplug, the handheld's pad is always there
     for (int i = 0; i < SDL_NumJoysticks() && !pad; i++) pad = SDL_GameControllerOpen(i);
     if (!pad) return fail("no controller");
     if (TTF_Init() != 0 || !(big = TTF_OpenFont("font.ttf", 32)) || !(small = TTF_OpenFont("font.ttf", 24)))
