@@ -1,10 +1,54 @@
-# TrimUI Brick development
+# brick-sdk
 
-Native apps for the TrimUI Brick (Allwinner A133P, aarch64, PowerVR GE8300, 1024x768) running
-NextUI. Everything here runs as a NextUI **Tools pak** from the SD card.
+Build native apps for the TrimUI Brick, and type in them with the D-pad. This repository holds the
+shared code for drawing and text entry, the build setup, a screen viewer for your computer, example
+apps, and notes on how the device behaves.
+
+Everything runs on a Brick (Allwinner A133P, aarch64, PowerVR GE8300, 1024x768) with
+[NextUI](https://github.com/LoveRetro/NextUI), as a **Tools pak** from the SD card. The cross compiler
+is NextUI's own toolchain image. Nothing here is made or endorsed by TrimUI or NextUI.
+
+## Build your own app
+
+You need Docker, `adb`, and a Brick running NextUI connected over USB. This makes a new app that you
+can type in, from the smallest example:
+
+```sh
+mkdir myapp
+sed 's/notepad/myapp/g; s/Notepad/MyApp/g; s/ notes.h//' notepad/Makefile > myapp/Makefile
+sed 's#"screen.h"#"../d9/sdl/screen.h"#; s/screen_open("D9")/screen_open("MyApp")/' d9/sdl/main.c > myapp/main.c
+sed 's#^\./d9 #./myapp #' d9/sdl/launch.sh > myapp/launch.sh && chmod +x myapp/launch.sh
+make -C myapp pak && adb push myapp/MyApp.pak /mnt/SDCARD/Tools/tg5040/
+```
+
+Leave Tools and enter it again, and MyApp is in the list. Then edit `myapp/main.c`. It uses two files:
+
+| File | What it gives you |
+|---|---|
+| `d9/sdl/d9.h` | The typing core: `d9_init`, then `d9_step(&s, buttons, milliseconds)` each frame, and the text is in `s.text`. Plain C, no SDL, so it also runs on other devices |
+| `d9/sdl/screen.h` | The window, fonts and controller (`screen_open`, `read_buttons`), and drawing (`box`, `text`, `text_box`, `keypad`) |
+
+`notepad/` is the next example to read, and `meshcore/` the largest.
+
+Two rules keep the apps alike:
+
+- **All typing goes through [D9](d9/)**, multi-tap or chorded: text, numbers, names, passwords. No app
+  brings its own on-screen keyboard.
+- **Gray only.** The colors are in `d9/sdl/screen.h`. What is selected is a lighter gray.
+
+### Other devices
+
+Only the Brick is tested. The TrimUI Smart Pro has the same chip and uses the same NextUI platform
+(`tg5040`), but its screen is wider, so the layout would need work. For any other device, start with
+the window size in `screen_open`, the scale in `box` and `text`, the controller line in `launch.sh`, and
+the toolchain image in the `Makefile`.
+
+## What is here
 
 What works on the device:
 
+- **D9** (`d9/`): phone-keypad typing on the D-pad, as an SDL2 app and a PocketJS app.
+- **Notepad** (`notepad/`) and **MeshCore** (`meshcore/`): two complete SDL2 apps that use it.
 - **SDL2 hello-world** (`hello/`): cross-built C, logs SDL/display/input facts.
 - **Screen mirroring** (`screen/`): Brick screen to the laptop over USB, hardware H.264, ~60 fps.
 - **PocketJS port** (upstream draft PR
@@ -30,6 +74,7 @@ What works on the device:
 | `d9/` | D9, phone-keypad typing on the D-pad: the method, its prior art, and the same screen in SDL2 and PocketJS |
 | `notepad/` | Notepad: writes plain text notes with D9, SDL2 |
 | `meshcore/` | MeshCore: messages through a LoRa companion radio on the USB port, SDL2 |
+| `fonts/` | JetBrains Mono, under its own licence (SIL OFL 1.1) |
 | `docs/` | Design and plan for each PocketJS step |
 | `.tools/bun-1.4.2/` | Pinned bun (the global 1.3.9 fails `pocket host export`), not tracked |
 
@@ -150,3 +195,7 @@ The program `programs/trimui-brick/` in pocketjs is one Rust binary, `pocket-tri
 - **MicroTS** (`--features aot`, `src/aot.rs`): `pocket compile --aot` turns
   `apps/solid-aot-lab` into Rust, which is linked into the binary as the runtime's guest. No
   package, no QuickJS.
+
+## Licence
+
+MIT, see `LICENSE`. The font in `fonts/` has its own licence, the SIL Open Font License 1.1.
