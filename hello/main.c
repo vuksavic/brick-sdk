@@ -21,7 +21,7 @@ int main(int argc, char **argv) {
     SDL_version v;
     SDL_GetVersion(&v);
     printf("SDL %d.%d.%d\n", v.major, v.minor, v.patch);
-    for (int i = 0; i < SDL_NumJoysticks(); i++) { // ponytail: no hotplug, handheld pad is always there
+    for (int i = 0; i < SDL_NumJoysticks(); i++) { // no hotplug, handheld pad is always there
         SDL_Joystick *j = SDL_JoystickOpen(i);
         if (!j) continue;
         char guid[33];
@@ -84,7 +84,7 @@ int main(int argc, char **argv) {
                 if (e.jhat.value) presses++; // D-pad on the Brick
                 break;
             case SDL_JOYAXISMOTION:
-                if (abs(e.jaxis.value) > 16000) // ponytail: crude deadzone, just to cut log spam
+                if (abs(e.jaxis.value) > 16000) // crude deadzone, just to cut log spam
                     printf("joy %d axis %d = %d\n", e.jaxis.which, e.jaxis.axis, e.jaxis.value);
                 if (e.jaxis.value > 16000) presses++; // L2/R2 are digital axes: -32768 rest, 32767 held
                 break;

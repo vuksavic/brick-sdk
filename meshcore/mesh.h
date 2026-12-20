@@ -233,7 +233,7 @@ static int mesh_poll(mesh *m, mesh_event *e, unsigned now) {
     memset(e, 0, sizeof *e);
     if (m->fd < 0) return 0;
     for (;;) {
-        ssize_t r = read(m->fd, m->in + m->got, 1); // ponytail: a call per byte, at most 12 thousand a second
+        ssize_t r = read(m->fd, m->in + m->got, 1); // a call per byte, at most 12 thousand a second
         if (r < 0 && errno == EINTR) continue;
         if (r < 0 && errno == EAGAIN) break;
         if (r <= 0) return mesh_lost(m, e);

@@ -3,17 +3,16 @@
 Type on a phone keypad with a D-pad. The D-pad aims at one of nine keys, and a button types the
 letter. It is a text entry method for handhelds and gamepads that have no keyboard and no stick.
 
-**Status: first version.** It runs on the TrimUI Brick in SDL2 and in PocketJS. Typing speed is not measured
-yet. Two apps use it as their keyboard: the [notepad](../notepad/) and the
-[MeshCore client](../meshcore/).
+This is the first version. It runs on the TrimUI Brick in SDL2 and in PocketJS, and the
+[notepad](../notepad/) and the [MeshCore client](../meshcore/) use it as their keyboard. Nobody has
+measured typing speed yet.
 
-**Credit:** the core idea, aiming at a 3x3 grid with one thumb and picking the letter with the
-other, comes from the **Danzeff keyboard** by Danzel and Jeff Chen, made for PSP homebrew around
-2006. See [Prior art](#prior-art).
+The core idea, aiming at a 3x3 grid with one thumb and picking the letter with the other, comes from
+the Danzeff keyboard by Danzel and Jeff Chen, made for PSP homebrew around 2006. See [Prior art](#prior-art).
 
 ## Aiming
 
-Lay the D-pad over a phone keypad. Released, it rests on 5. Diagonals reach the corners.
+Lay the D-pad over a phone keypad. Released, it rests on 5, and diagonals reach the corners.
 
 ```
  ←↑ 1 .,?!    ↑ 2 abc    ↑→ 3 def
@@ -67,9 +66,9 @@ and these four buttons:
 |---|---|---|---|
 | Cursor left | Cursor right | Next character of the key | Delete before the cursor |
 
-At the end of the text, X also finishes the current letter, so `aa` is A, X, A. Chorded mode types
-at the cursor too, but has no button to move it. In both modes, holding Start turns the D-pad into
-cursor keys, including up and down.
+At the end of the text, X also finishes the current letter, so `aa` is A, X, A. Chorded mode has no
+buttons left for the cursor. Hold Start instead, in either mode: the D-pad then moves it, up and down
+included.
 
 ## Details still open to change
 
@@ -110,7 +109,7 @@ These are first guesses, to be tuned on the device.
 
 ## Prior art
 
-Searched on 2026-12-19. **Neither mode is new.** Each has a close precedent.
+Searched on 2026-12-19. Neither mode is new: each has a close precedent.
 
 ### Danzeff keyboard (PSP, around 2006): the origin
 
@@ -162,8 +161,7 @@ moving a joystick, or by pressing a direction pad", then counts taps:
 > the input device, a corresponding character displays in the data entry box 202. [9]
 
 The centre is selected "whenever the joystick is released" [9], but holds no letters in the main
-example. Google Patents lists the application as abandoned. That is not legal advice, and this was
-not a full patent search.
+example. Google Patents lists the application as abandoned. This was not a full patent search.
 
 ### Others
 
@@ -239,7 +237,7 @@ adb push "d9/sdl/D9 SDL.pak" /mnt/SDCARD/Tools/tg5040/
 d9/pocket/build.sh --deploy                           # "d9/pocket/D9 PocketJS.pak", pushed over adb
 ```
 
-**Not in the first version:** word prediction, a speed test, and anything for MeshCore.
+Word prediction and a speed test are not in the first version.
 
 ## Sources
 

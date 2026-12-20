@@ -1,6 +1,6 @@
 # PocketJS on the TrimUI Brick, step 2: GPU rendering through SDL2
 
-Status: approved by the user (2026-11-21). Facts: `../NOTES.md` ("GPU step recon").
+Status: approved 2026-11-21. Facts: `../NOTES.md` ("GPU step recon").
 
 ## Intent
 
@@ -23,8 +23,7 @@ upstreaming.
 
 ## Approaches
 
-1. **SDL2 for window + GL context + swap; input stays on evdev.** Picked (user approved
-   "build the GPU step on SDL2"; keeping evdev is my call). SDL already works on this
+1. **SDL2 for window + GL context + swap; input stays on evdev.** Picked. SDL already works on this
    device and handles PowerVR's EGL setup; evdev input, the keymap and Menu+Vol are proven and tested.
 2. EGL directly against PowerVR's `NULL_WSEGL` (rg-ds-plus style). Rejected: re-does what SDL
    already gets right on this device.

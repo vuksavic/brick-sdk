@@ -1,12 +1,12 @@
 # MicroTS on the Brick Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans.
+AI agents: follow the `superpowers:executing-plans` skill, one task at a time.
 
 **Goal:** `apps/solid-aot-lab`, compiled to Rust by MicroTS, runs on the Brick with no JavaScript engine (Tools → MicroTS Lab).
 
 **Architecture:** `pocket compile --aot` against the `trimui-brick-applet` host contract (480x272 @2) writes the app's Rust, styles and baked fonts; pocket-trimui-brick's `aot` feature links them through `microts::runtime::AotGuest` and boots with `Runtime::boot_aot_deferred`. Display, GPU renderer, input and pacing are the existing ones.
 
-**Spec:** approved by the user ("move on to microts", after the recon in NOTES.md "Pocket Nexus family"). Branch `brick-microts` from `brick-applets` (3bd4534).
+**Spec:** none; it follows the recon in NOTES.md, "Pocket Nexus family". Branch `brick-microts` from `brick-applets` (3bd4534).
 
 ## Review Focus
 

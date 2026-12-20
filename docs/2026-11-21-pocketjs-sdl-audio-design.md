@@ -1,6 +1,6 @@
 # PocketJS on the TrimUI Brick, step 3: audio through SDL2
 
-Status: approach picked by the user (2026-11-21: "beeps, go"). Facts: `../NOTES.md`.
+Status: approved 2026-11-21. Facts: `../NOTES.md`.
 
 ## Intent
 

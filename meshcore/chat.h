@@ -57,7 +57,7 @@ static msg *chat_push(chat *c, char state, time_t when, long at) {
     if (c->n == 2 * CHAT_KEEP) memmove(c->msgs, c->msgs + CHAT_KEEP, (size_t)(c->n = CHAT_KEEP) * sizeof *c->msgs);
     if (c->n == c->room) {
         msg *more = realloc(c->msgs, (size_t)(c->room + 20) * sizeof *more);
-        if (!more) abort(); // ponytail: a few hundred bytes
+        if (!more) abort(); // a few hundred bytes
         c->msgs = more;
         c->room += 20;
     }
