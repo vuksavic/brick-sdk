@@ -3,7 +3,7 @@
 IMAGE := ghcr.io/loveretro/tg5040-toolchain:latest
 PAK := D9 SDL.pak
 # JetBrains Mono, the font the PocketJS app uses
-FONT ?= ../../../pocketjs/assets/fonts/JetBrainsMono-Regular.ttf
+FONT ?= ../../fonts/JetBrainsMono-Regular.ttf
 
 test:
 	cc -g -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined test.c -o test && ./test ../cases.txt

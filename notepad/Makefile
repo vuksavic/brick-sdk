@@ -2,7 +2,7 @@
 # `make pak`   cross-build for the Brick in the NextUI tg5040 toolchain container
 IMAGE := ghcr.io/loveretro/tg5040-toolchain:latest
 PAK := Notepad.pak
-FONT ?= ../../pocketjs/assets/fonts/JetBrainsMono-Regular.ttf
+FONT ?= ../fonts/JetBrainsMono-Regular.ttf
 SHARED := ../d9/sdl
 
 test:
