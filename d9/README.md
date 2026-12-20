@@ -3,9 +3,9 @@
 Type on a phone keypad with a D-pad. The D-pad aims at one of nine keys, and a button types the
 letter. It is a text entry method for handhelds and gamepads that have no keyboard and no stick.
 
-**Status: first version.** Both apps run on the TrimUI Brick. Typing speed is not measured
-yet. The first app built on it is the [notepad](../notepad/). The goal after that is a MeshCore client for the Brick, where this would be the keyboard for
-messages.
+**Status: first version.** It runs on the TrimUI Brick in SDL2 and in PocketJS. Typing speed is not measured
+yet. Two apps use it as their keyboard: the [notepad](../notepad/) and the
+[MeshCore client](../meshcore/).
 
 **Credit:** the core idea, aiming at a 3x3 grid with one thumb and picking the letter with the
 other, comes from the **Danzeff keyboard** by Danzel and Jeff Chen, made for PSP homebrew around

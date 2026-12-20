@@ -251,7 +251,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
   on PATH by itself: `export PATH="$(dirname $(find "$(uv tool dir)/cargo-zigbuild" -name zig -type f -perm -u+x | head -1)):$HOME/.local/bin:$PATH"`.
 - **bun must be 1.4.2** (repo `.bun-version`). The global bun 1.3.9 fails `pocket host export`
   with `ResolveMessage: NameTooLong while resolving package 'data:text/javascript;base64,...'`.
-  Project-local copy: `/home/vuk/Projects/trimui-brick/.tools/bun-1.4.2/bun-linux-x64/bun`
+  Project-local copy: `.tools/bun-1.4.2/bun-linux-x64/bun`
   (official oven-sh release zip, sha256 `36368fae…a913` matches SHASUMS256.txt). Global bun untouched.
   `bun install` (1.3.9) was fine: 263 packages.
 - Proven: unmodified linux-kms cross-builds in 40 s with
