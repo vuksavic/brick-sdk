@@ -1,0 +1,82 @@
+The TrimUI Brick as a device for Pocket Applets. Applied by setup.sh to pocket-nexus/applets, and under
+the same licence as that project: GPL-3.0-or-later.
+
+diff --git a/github/pocket.app.json b/github/pocket.app.json
+index 492d34d..d88572f 100644
+--- a/github/pocket.app.json
++++ b/github/pocket.app.json
+@@ -82,8 +82,14 @@
+         "viewport": {
+           "fixed": {
+             "logical": [
+-              480,
+-              272
++              [
++                480,
++                272
++              ],
++              [
++                512,
++                384
++              ]
+             ],
+             "presentation": "native"
+           }
+diff --git a/hn/pocket.app.json b/hn/pocket.app.json
+index be26331..02e89d3 100644
+--- a/hn/pocket.app.json
++++ b/hn/pocket.app.json
+@@ -75,8 +75,14 @@
+         "viewport": {
+           "fixed": {
+             "logical": [
+-              480,
+-              272
++              [
++                480,
++                272
++              ],
++              [
++                512,
++                384
++              ]
+             ],
+             "presentation": "native"
+           }
+diff --git a/tools/build.ts b/tools/build.ts
+index b8a744e..e05c9fa 100644
+--- a/tools/build.ts
++++ b/tools/build.ts
+@@ -8,6 +8,8 @@
+ //   tab5            the M5Stack Tab5's firmware: Pocket Shell's
+ //                   devices/m5stack/programs/m5stack-tab5 (host id tab5-home)
+ //   3ds             the Nintendo 3DS: Pocket Shell's devices/3ds (host id 3ds-dev)
++//   trimui-brick    the TrimUI Brick: PocketJS's programs/trimui-brick (host id
++//                   trimui-brick), from the PocketJS checkout Pocket Shell vendors
+ //
+ // Pocket Shell is the submodule vendor/pocket-shell (tools/paths.ts). Each
+ // package is compiled by its CLI (cli/pocket-shell.ts compile), which resolves
+@@ -54,6 +56,9 @@ const TAB5_PROGRAM = resolve(POCKET_SHELL, "devices/m5stack/programs/m5stack-tab
+  *  also loads the recipe of the native build, which a package does not need:
+  *  the contract file is the CLI's --target. */
+ const THREE_DS_CONTRACT = resolve(POCKET_SHELL, "devices/3ds/pocket.host.json");
++/** The TrimUI Brick's host contract, trimui-brick: 512x384 at 2x fills its
++ *  1024x768 panel; the full-screen presentations admit 512x384 here. */
++const TRIMUI_BRICK_CONTRACT = resolve(POCKETJS, "programs/trimui-brick/pocket.host.json");
+ 
+ const hostConfig = (config: string, name: string): Device["hostArgs"] => () => {
+   if (!existsSync(config)) throw new Error(`${name}: no host config at ${config}`);
+@@ -82,6 +87,13 @@ export const DEVICES: readonly Device[] = [
+     contract: () => THREE_DS_CONTRACT,
+     missing: () => null,
+   },
++  {
++    name: "trimui-brick",
++    title: "TrimUI Brick",
++    hostArgs: () => ["--target", TRIMUI_BRICK_CONTRACT],
++    contract: () => TRIMUI_BRICK_CONTRACT,
++    missing: () => (existsSync(TRIMUI_BRICK_CONTRACT) ? null : `no trimui-brick host contract at ${TRIMUI_BRICK_CONTRACT}`),
++  },
+ ];
+ 
+ /** Build `app` for `device` into dist/<device>/; the package's path, or why

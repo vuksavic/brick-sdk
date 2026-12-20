@@ -51,10 +51,10 @@ What works on the device:
 - **Notepad** (`notepad/`) and **MeshCore** (`meshcore/`): two complete SDL2 apps that use it.
 - **SDL2 hello-world** (`hello/`): cross-built C, logs SDL/display/input facts.
 - **Screen mirroring** (`screen/`): Brick screen to the laptop over USB, hardware H.264, ~60 fps.
-- **PocketJS port** (upstream draft PR
+- **PocketJS port** (upstream PR
   [pocket-nexus/pocketjs#778](https://github.com/pocket-nexus/pocketjs/pull/778)): TypeScript UI
   apps on the Brick. GPU (GLES2) at ~60 fps / 13% of one core, gamepad input, PCM audio.
-- **Pocket Applets** (pocket-nexus/applets, local `brick` branch): Hacker News runs with live
+- **Pocket Applets** (pocket-nexus/applets with a small patch): Hacker News runs with live
   data. GitHub opens but stops at token sign-in.
 - **MicroTS** (`pocket/build-microts.sh`): a TSX app compiled ahead of time to Rust, no JS engine
   on the device, 59 fps / 18% CPU.
@@ -76,14 +76,15 @@ What works on the device:
 | `meshcore/` | MeshCore: messages through a LoRa companion radio on the USB port, SDL2 |
 | `fonts/` | JetBrains Mono, under its own licence (SIL OFL 1.1) |
 | `docs/` | Design and plan for each PocketJS step |
-| `.tools/bun-1.4.2/` | Pinned bun (the global 1.3.9 fails `pocket host export`), not tracked |
+| `.tools/bun-1.4.2/` | The bun that PocketJS pins, from `pocket/setup.sh`, not tracked |
 
-The PocketJS source lives outside this repository, in two sibling checkouts:
+The PocketJS source lives outside this repository, in two sibling checkouts that `pocket/setup.sh`
+gets at pinned versions:
 
-| Path | Repository | Branch |
+| Path | Repository | What is added for the Brick |
 |---|---|---|
-| `../pocketjs` | fork `vuksavic/pocketjs` of `pocket-nexus/pocketjs` | `feat/trimui-brick`: the Brick program at `programs/trimui-brick/`, build tool `tools/trimui-brick.ts` |
-| `../pocket-applets` | `pocket-nexus/applets` | `brick` (local only): Brick device in `tools/build.ts`, HN/GitHub full-screen at 512x384 |
+| `../pocketjs` | fork `vuksavic/pocketjs` of `pocket-nexus/pocketjs`, branch `feat/trimui-brick` | The program at `programs/trimui-brick/`, build tool `tools/trimui-brick.ts` |
+| `../pocket-applets` | `pocket-nexus/applets` | `pocket/applets-brick.patch`: the Brick in `tools/build.ts`, HN/GitHub full-screen at 512x384 |
 
 Override the paths with `POCKETJS_DIR` and `POCKET_APPLETS_DIR`.
 
@@ -93,9 +94,11 @@ Override the paths with `POCKETJS_DIR` and `POCKET_APPLETS_DIR`.
 - `adb`.
 - C builds: Docker with image `ghcr.io/loveretro/tg5040-toolchain:latest` (gcc 8.3, TrimUI SDK
   sysroot). Start the daemon first: `sudo systemctl start docker`.
-- PocketJS builds: the checkouts above, Rust 1.98.1 (pinned by pocketjs) plus
-  `rustup target add aarch64-unknown-linux-gnu`, and
-  `uv tool install cargo-zigbuild --with ziglang`. The scripts find zig and bun themselves.
+- PocketJS, MicroTS and applet builds: an x86-64 Linux computer with `git`, `curl`, `unzip`, `python3`,
+  a C compiler, `pkg-config`, [rustup](https://rustup.rs), [uv](https://docs.astral.sh/uv/), and the
+  SDL2, GLES and ALSA development packages (Debian and Ubuntu: `build-essential pkg-config libsdl2-dev
+  libgles-dev libasound2-dev`). Then run `pocket/setup.sh` once. It gets the checkouts above, bun, the
+  pinned Rust, and zig.
 - Screen viewer: `python3`, `mpv`.
 
 ## Usage
@@ -124,6 +127,7 @@ Close mpv or press Ctrl-C to stop. View only; no input forwarding.
 ### PocketJS
 
 ```sh
+pocket/setup.sh                      # once: gets the checkouts and tools
 pocket/build.sh --deploy             # Tools → PocketJS (hello app; Menu quits)
 pocket/build-applets.sh --deploy     # Tools → Hacker News, GitHub
 pocket/build-microts.sh --deploy     # Tools → MicroTS Lab
@@ -132,8 +136,6 @@ d9/pocket/build.sh --deploy          # Tools → D9 PocketJS
 
 The scripts call pocketjs's `tools/trimui-brick.ts`. The first build pulls the device's
 `libSDL2`, `libGLESv2` and `libasound` over adb to link against, so connect the Brick for it.
-`build-applets.sh` also needs `../pocket-applets` set up (`bun run setup`) with its Pocket
-Shell's PocketJS at the same `trimui-brick` host contract as `../pocketjs`.
 
 Runtime switches without a rebuild: write them to `args.txt` in the pak, e.g.
 `adb shell 'echo --cpu > /mnt/SDCARD/Tools/tg5040/PocketJS.pak/args.txt'`.
@@ -198,4 +200,5 @@ The program `programs/trimui-brick/` in pocketjs is one Rust binary, `pocket-tri
 
 ## Licence
 
-MIT, see `LICENSE`. The font in `fonts/` has its own licence, the SIL Open Font License 1.1.
+MIT, see `LICENSE`. Two files keep other licences: the font in `fonts/` (SIL Open Font
+License 1.1) and `pocket/applets-brick.patch` (GPL-3.0-or-later, like the applets it changes).
