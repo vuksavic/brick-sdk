@@ -559,21 +559,6 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
   - SDL reports buttons already held at launch as presses in the first event batch.
   - This adbd has no `exec-out`: copy `/dev/fb0` to a file, then `adb pull`. A static binary from the
     toolchain image stops with `FATAL: kernel too old`; dynamic ones run.
-
-## Sources
-
-- https://knulli.org/devices/trimui/brick/
-- https://knulli.org/configure/ssh/
-- https://knulli.org/guides/firmware-extraction/A133-firmware-extract/
-- https://github.com/trimui
-- https://github.com/trimui/toolchain_sdk_smartpro
-- https://github.com/LoveRetro/NextUI
-- https://raw.githubusercontent.com/LoveRetro/NextUI/main/makefile.toolchain
-- https://github.com/LinuxDroidMaster/TrimUI-Brick-101
-- https://github.com/pocket-nexus/pocketjs
-- https://pocketjs.pocket.nexus/docs/architecture/
-- https://pocketjs.pocket.nexus/docs/platform-contracts/
-- https://newreleases.io/project/github/TheGammaSqueeze/GammaOSNext/release/v1.4.1-TRIMUIBRICK
 - 2026-12-19: Notepad (`notepad/`, SDL2) on top of D9: list of notes, typing screen, automatic saving
   to `/mnt/SDCARD/Notes/*.txt`. Run on the Brick with events written to `/dev/input/event3`: new
   note, new line, automatic save, Start + up, save on leaving, delete with its question, quit. The SD card is
@@ -592,3 +577,18 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
     13 MB of memory.
   - Laptop tests with a quick press of Menu need it held for over 250 ms: SDL3 (under sdl2-compat) holds
     back the release of the guide button.
+
+## Sources
+
+- https://knulli.org/devices/trimui/brick/
+- https://knulli.org/configure/ssh/
+- https://knulli.org/guides/firmware-extraction/A133-firmware-extract/
+- https://github.com/trimui
+- https://github.com/trimui/toolchain_sdk_smartpro
+- https://github.com/LoveRetro/NextUI
+- https://raw.githubusercontent.com/LoveRetro/NextUI/main/makefile.toolchain
+- https://github.com/LinuxDroidMaster/TrimUI-Brick-101
+- https://github.com/pocket-nexus/pocketjs
+- https://pocketjs.pocket.nexus/docs/architecture/
+- https://pocketjs.pocket.nexus/docs/platform-contracts/
+- https://newreleases.io/project/github/TheGammaSqueeze/GammaOSNext/release/v1.4.1-TRIMUIBRICK
