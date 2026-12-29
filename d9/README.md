@@ -70,7 +70,7 @@ At the end of the text, X also finishes the current letter, so `aa` is A, X, A. 
 buttons left for the cursor. Hold Start instead, in either mode: the D-pad then moves it, up and down
 included.
 
-## Details still open to change
+## Other buttons and timing
 
 These are first guesses, to be tuned on the device.
 
@@ -135,12 +135,12 @@ A 2007 guide to AFKIM, a PSP chat client, taught it like this:
 > message with decent speed. [4]
 
 The earliest use found is PSPsms, a homebrew SMS sender dated 2006-06-02 "using Danzeff
-keyboard" [5]. The source is BSD licensed. D9 takes the idea, not the code.
+keyboard" [5]. The source is BSD licensed; D9 uses none of it.
 
 ScummVM's PSP port moved it to the D-pad in 2009: "I've made a modified version of the Danzeff
 keyboard that works with the D-Pad" [6].
 
-### Ctl9 (PC, 2023): chorded mode, almost exactly
+### Ctl9 (PC, 2023): chorded mode
 
 Ctl9 (T9 keyboard for Controllers) calls itself "just a proof of concept" and says it is inspired
 by the AFKIM keyboard, which is Danzeff [7].
@@ -181,7 +181,7 @@ Not found in this search, which does not prove it is new:
 
 ## Speed
 
-D9 has no numbers yet. These are the ones to beat, all measured on a stick after little practice:
+D9 has no numbers yet. For comparison, these were all measured on a stick after little practice:
 
 | Method | Words per minute | Source |
 |---|---|---|
@@ -195,7 +195,7 @@ D9 has no numbers yet. These are the ones to beat, all measured on a stick after
 The two studies used different people and setups, so compare across them with care. On the Brick,
 the fair comparison is PocketJS's own point-and-select keyboard (`@pocketjs/framework/osk`).
 
-## How it is built
+## Code and tests
 
 Two separate apps with the same screen: the keypad with the aimed key highlighted, the current
 mode, and a text box.

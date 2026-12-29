@@ -43,9 +43,7 @@ Only the Brick is tested. The TrimUI Smart Pro has the same chip and uses the sa
 the window size in `screen_open`, the scale in `box` and `text`, the controller line in `launch.sh`, and
 the toolchain image in the `Makefile`.
 
-## What is here
-
-What works on the device:
+## What works on the device
 
 - **D9** (`d9/`): phone-keypad typing on the D-pad, as an SDL2 app and a PocketJS app.
 - **Notepad** (`notepad/`) and **MeshCore** (`meshcore/`): two complete SDL2 apps that use it.
@@ -147,7 +145,7 @@ Install the PSPMAN EBOOT into NextUI's PPSSPP memory stick at
 `Emus/tg5040/PSP.pak/PPSSPP/.config/ppsspp/PSP/GAME/PSPMAN/`, music into `.../PSP/MUSIC/`, then
 `adb push pspman/PSPMAN.pak /mnt/SDCARD/Tools/tg5040/`.
 
-## How it works
+## Internals
 
 ### Device
 
@@ -166,8 +164,8 @@ Install the PSPMAN EBOOT into NextUI's PPSSPP memory stick at
 `fbcast` `pread`s the visible fb0 page (mmap of fb0 is uncached and 8x slower), feeds it to
 the A133's Cedar hardware H.264 encoder, and sends length-prefixed frames. The viewer pipes
 them into mpv and acks each frame. At most 4 frames are in flight; beyond that fbcast skips
-captures. This flow control matters because `adb forward` tops out at ~6 MiB/s, and queued
-frames used to play back late in slow motion. Cost: 17% of one core, games keep 60 fps.
+captures. `adb forward` tops out at ~6 MiB/s, and before this limit queued frames played back
+late in slow motion. Cost: 17% of one core, games keep 60 fps.
 
 ### PocketJS port
 
