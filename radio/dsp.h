@@ -287,9 +287,9 @@ static void demod_start(demod *d, int mode, uint32_t rate, int32_t shift) {
     d->mode = mode;
     d->rate = rate;
     d->at.re = 1;
-    d->working = rate % (uint32_t)wide == 0 && every > 0;
+    int taps = (mode == WFM ? 33 : 8) * every + 1;
+    d->working = rate % (uint32_t)wide == 0 && every > 0 && taps <= TAPS;
     if (!d->working) return;
-    int taps = mode == WFM ? 33 * every + 1 : 8 * every + 1;
     fir_start(&d->first, taps, every, -0.5 / every, 0.5 / every);
     if (mode == WFM) fir_start(&d->last, 199, 5, -16500 / 240000.0, 16500 / 240000.0);
     else fir_start(&d->channel, 257, 1, (double)WIDTH[mode][0] / out, (double)WIDTH[mode][1] / out);

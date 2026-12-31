@@ -27,7 +27,9 @@ static int dongle_open(dongle *d, const char *file) {
         const char *name = strrchr(file, '/');
         double mhz, khz;
         name = name ? name + 1 : file;
-        if (sscanf(name, "%lfM_%lfk", &mhz, &khz) != 2 || !(d->file = fopen(file, "rb"))) return -1;
+        if (sscanf(name, "%lfM_%lfk", &mhz, &khz) != 2) return -1;
+        if (!(mhz >= 0 && mhz <= 2000 && khz >= 225 && khz <= 3200)) return -1; // what a dongle can do; also not nan
+        if (!(d->file = fopen(file, "rb"))) return -1;
         d->centre = (uint32_t)(mhz * 1e6 + 0.5);
         d->rate = (uint32_t)(khz * 1e3 + 0.5);
         snprintf(d->name, sizeof d->name, "%s", name);
