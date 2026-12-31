@@ -1,6 +1,7 @@
 # Terminal: a shell and SSH client for the Brick, typed with D9
 
-Status: waiting for approval. Device facts: `../NOTES.md`. "My call" marks what the user has not decided.
+Status: approved 2026-12-31, with GohuFont 8 in place of 11 and 14. Device facts: `../NOTES.md`. Plan:
+`2026-12-31-terminal-plan.md`. "My call" marks what the user approved but did not ask for.
 
 ## Intent
 
@@ -109,15 +110,14 @@ keypad is shown are saved. Typing `exit` in the shell also quits. A font change 
 | Monaco 9 | Pixels | 85x34 | waybackmac.com, Mac OS 8 |
 | Monaco 12 | Pixels | 73x25 | the same |
 | ProFont 9 | Pixels | 85x34 | tobiasjung.name, MIT |
-| GohuFont 11 | Pixels | 85x34 | Nerd Fonts, WTFPL |
-| GohuFont 14 | Pixels | 64x27, too narrow for `btop` | the same |
+| GohuFont 8 | Pixels | 85x34 | github.com/hchargois/gohufont, WTFPL |
 | SauceCodePro | Smooth | about 85x30 | Nerd Fonts, OFL |
 | Menlo, SF Mono, Courier | Smooth | about 85x32 | waybackmac.com |
 | JetBrains Mono | Smooth | about 85x29 | already in `fonts/` |
 
 - Pixel fonts are drawn at 2x or 3x without smoothing. Smooth fonts have three sizes: 20, 24 and 28 pixels.
 - These are all the monospace families on waybackmac.com.
-- GohuFont is the "uni" variant, which has č, š, ž and Cyrillic.
+- GohuFont 8 is the font's 11-pixel size, which is 8 points. It is the "uni" variant, which has č, š, ž and Cyrillic.
 - **Missing characters.** The Mac fonts there have about 230 characters: no č, š or ž, no Cyrillic, no lines and no
   braille. The app draws lines, blocks and braille itself, so `tmux` borders and `btop` graphs meet without gaps in every
   font. Anything else comes from JetBrains Mono, then from SauceCodePro, which has the icons.
