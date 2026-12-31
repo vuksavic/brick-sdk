@@ -3,8 +3,8 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#include "../d9/sdl/leds.h"
 #include "../d9/sdl/screen.h"
-#include "bell.h"
 #include "glyphs.h"
 #include "keys.h"
 #include "sshkeys.h"
@@ -14,13 +14,10 @@ enum { W = 1024, H = 768, PANEL_TOP = 214 }; // the panel for the keypad and the
 enum { TERMINAL, MENU_VIEW, SSH_KEYS } view;
 enum { M_FONT, M_SIZE, M_BELL, M_BRIGHTNESS, M_KEYS, M_QUIT, M_COUNT };
 
-#define LED "/sys/class/led_anim"
 static term shell;
 static bell led;
 static keys input;
 static struct { int font, size, bell, brightness; } set = {0, 0, BELL_ALL, 2};
-static const char *const BELLS[] = {"Off", "Flashes the top LED", "Flashes Select and Start", "Flashes the top LED, Select and Start"};
-static const struct { const char *name; int value; } BRIGHTNESS[] = {{"Low", 10}, {"Medium", 30}, {"High", 60}}; // 60 is the driver's limit
 static int back;              // lines scrolled up
 static int top;               // the first row on screen while the panel covers some
 static int menu_at;
@@ -192,7 +189,7 @@ static void draw_menu(void) {
     snprintf(line, sizeof line, "%-6s %d x %d characters", size, shell.cols, shell.rows);
     menu_row(M_FONT, "Font", FONTS[set.font].name);
     menu_row(M_SIZE, "Size", line);
-    menu_row(M_BELL, "Bell", BELLS[set.bell]);
+    menu_row(M_BELL, "Bell LEDs", BELLS[set.bell]);
     menu_row(M_BRIGHTNESS, "Bell brightness", BRIGHTNESS[set.brightness].name);
     menu_row(M_KEYS, "SSH keys", "See them, or take in new ones");
     menu_row(M_QUIT, "Quit", "Ends the shell. tmux sessions stay");

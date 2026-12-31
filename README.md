@@ -27,6 +27,7 @@ Leave Tools and enter it again, and MyApp is in the list. Then edit `myapp/main.
 |---|---|
 | `d9/sdl/d9.h` | The typing core: `d9_init`, then `d9_step(&s, buttons, milliseconds)` each frame, and the text is in `s.text`. Plain C, no SDL, so it also runs on other devices |
 | `d9/sdl/screen.h` | The window, fonts and controller (`screen_open`, `read_buttons`), and drawing (`box`, `text`, `text_box`, `keypad`, or `keypad_keys` without its help line) |
+| `d9/sdl/leds.h` | One flash of the LEDs for a message or a bell: `bell_step` each frame, `bell_end` on quitting |
 
 `notepad/` is the next example to read, and `meshcore/` the largest.
 

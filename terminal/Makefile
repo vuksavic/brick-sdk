@@ -8,12 +8,12 @@ SHARED := ../d9/sdl
 PAK := Terminal.pak
 IMAGE := ghcr.io/loveretro/tg5040-toolchain:latest
 
-test: test.c bell.h keys.h term.h shapes.h sshkeys.h
+test: test.c $(SHARED)/leds.h keys.h term.h shapes.h sshkeys.h
 	cc -g -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -Ideps/host/include -I$(SHARED) $$(pkg-config --cflags sdl2) test.c -o test \
 	  deps/host/lib/libvterm.a -lutil && ./test
 
 # runs from this folder: ./terminal-host /tmp ~/.ssh /tmp
-terminal-host: main.c bell.h term.h keys.h glyphs.h shapes.h sshkeys.h $(SHARED)/screen.h $(SHARED)/d9.h
+terminal-host: main.c $(SHARED)/leds.h term.h keys.h glyphs.h shapes.h sshkeys.h $(SHARED)/screen.h $(SHARED)/d9.h
 	cc -g -O2 -Wall -Wextra -Wno-unused-function -Ideps/host/include main.c -o $@ deps/host/lib/libvterm.a \
 	  $$(pkg-config --cflags --libs sdl2) -lSDL2_ttf -lutil
 host: terminal-host
@@ -22,7 +22,7 @@ docker:
 	docker run --rm -u $$(id -u):$$(id -g) -v "$(CURDIR)/..":/src -w /src/terminal $(IMAGE) make terminal
 
 # runs inside the container: CC and pkg-config sysroot come from the image's env; it has no SDL2_ttf.pc
-terminal: main.c bell.h term.h keys.h glyphs.h shapes.h sshkeys.h $(SHARED)/screen.h $(SHARED)/d9.h
+terminal: main.c $(SHARED)/leds.h term.h keys.h glyphs.h shapes.h sshkeys.h $(SHARED)/screen.h $(SHARED)/d9.h
 	$(CC) -O2 -Wall -Wextra -Wno-unused-function -Ideps/brick/include main.c -o $@ deps/brick/lib/libvterm.a \
 	  $$(pkg-config --cflags --libs sdl2) -lSDL2_ttf -lutil
 

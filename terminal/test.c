@@ -2,9 +2,9 @@
 #ifndef _GNU_SOURCE // SDL may have set it
 #define _GNU_SOURCE
 #endif
-#include "bell.h"
 #include "d9.h"
 #include "keys.h"
+#include "leds.h"
 #include "shapes.h"
 #include "sshkeys.h"
 #include "term.h"

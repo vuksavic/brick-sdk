@@ -62,5 +62,5 @@ make pak          # Terminal.pak; needs Docker
 ```
 
 `term.h` runs the shell in a grid of characters with [libvterm](https://www.leonerd.org.uk/code/libvterm/), `keys.h`
-turns buttons into its keys, `glyphs.h` and `shapes.h` draw characters, `sshkeys.h` moves the SSH keys, `bell.h`
-flashes the LEDs, and `main.c` is the screens. Typing, the keypad and the controller come from `../d9/sdl`.
+turns buttons into its keys, `glyphs.h` and `shapes.h` draw characters, `sshkeys.h` moves the SSH keys, and
+`main.c` is the screens. Typing, the keypad, the controller and the LEDs come from `../d9/sdl`.

@@ -3,6 +3,7 @@
 #include "chat.h"
 #include "mesh.h"
 #define D9_MAX MESH_TEXT
+#include "../d9/sdl/leds.h"
 #include "../d9/sdl/screen.h"
 #include <sys/stat.h>
 
@@ -19,10 +20,30 @@ static int sending = -1;    // the chat with a message the radio has not taken y
 static int scroll;          // how far above the newest message we are
 static enum { LIST, READ, WRITE } view;
 static char problem[80];    // shown until the next press
+static bell led;            // flashes when a message comes in
+static int rang, lights = BELL_ALL, brightness = 2; // indexes into BELLS and BRIGHTNESS
 
 static void say(const char *what, const char *why) {
     snprintf(problem, sizeof problem, "%s%.50s", what, why);
     printf("%s\n", problem);
+}
+
+// Goes on to the next value of the setting, and flashes to show it.
+static void leds_next(int *setting, int count) {
+    *setting = (*setting + 1) % count;
+    snprintf(problem, sizeof problem, "LEDs for a new message: %s, %s", BELLS[lights], BRIGHTNESS[brightness].name);
+    bell_end(&led, LED);
+    rang = 1;
+    FILE *f = fopen("leds.txt", "w");
+    if (f) fprintf(f, "%d %d\n", lights, brightness);
+    if (!f || fclose(f)) say("The LED setting was not saved: ", strerror(errno));
+}
+
+static void leds_load(void) {
+    int l, b;
+    FILE *f = fopen("leds.txt", "r");
+    if (f && fscanf(f, "%d %d", &l, &b) == 2 && l >= 0 && l < COUNT(BELLS) && b >= 0 && b < COUNT(BRIGHTNESS)) lights = l, brightness = b;
+    if (f) fclose(f);
 }
 
 static int ours(const msg *m) { return m->state != '*' && m->state != '<'; }
@@ -84,7 +105,7 @@ static void draw_list(void) {
         }
     }
     if (!n) text(small, GREY, 1, 256, 180, radio.linked ? "Reading the contacts" : "Plug the radio into the free USB port");
-    text(small, *problem ? WHITE : GREY, 0, 16, 364, *problem ? problem : n ? "A: open  Menu: quit" : "Menu: quit");
+    text(small, *problem ? WHITE : GREY, 0, 16, 364, *problem ? problem : n ? "A: open  Y: LEDs  X: LED brightness  Menu: quit" : "Y: LEDs  X: LED brightness  Menu: quit");
 }
 
 // ---- a chat
@@ -253,7 +274,10 @@ static void happened(const mesh_event *e, unsigned now) {
         if (c && c - chats == open_chat) view = LIST, draft = -1; // what was typed is not for the new channel
         chat_get(NULL, e->channel, e->name);
         break;
-    case MESH_MESSAGE: received(e); break;
+    case MESH_MESSAGE:
+        received(e);
+        rang = 1;
+        break;
     case MESH_SENT:
         if ((m = handed_over())) {
             m->ack = e->ack;
@@ -296,6 +320,7 @@ int main(int argc, char **argv) {
         printf("%s: %s\n", dir, strerror(errno));
         return 1;
     }
+    leds_load();
     mesh_start(&radio, -1);
     d9_init(&s);
     s.multi = 1;
@@ -315,6 +340,8 @@ int main(int argc, char **argv) {
             looked = now | 1;
         }
         for (mesh_event e; mesh_poll(&radio, &e, now); redraw = 1) happened(&e, now);
+        bell_step(&led, LED, lights, BRIGHTNESS[brightness].value, rang, now);
+        rang = 0;
         if (now - checked >= CHECK_MS) {
             redraw |= give_up(now);
             checked = now;
@@ -352,6 +379,8 @@ int main(int argc, char **argv) {
             }
         } else {
             int *order, row, n = list_chats(&order, &row);
+            if (pressed & D9_Y) leds_next(&lights, COUNT(BELLS)), redraw = 1;
+            if (pressed & D9_X) leds_next(&brightness, COUNT(BRIGHTNESS)), redraw = 1;
             if (step && row + move >= 0 && row + move < n) open_chat = order[row + move];
             if (n && (pressed & D9_A)) {
                 open_chat = order[row];
@@ -378,6 +407,7 @@ int main(int argc, char **argv) {
         }
         SDL_Delay(16);
     }
+    bell_end(&led, LED);
     printf("quit\n");
     if (radio.fd >= 0) close(radio.fd);
     SDL_Quit();

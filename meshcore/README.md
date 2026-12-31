@@ -18,10 +18,16 @@ first: sending without one can damage the radio. You can unplug the radio while 
 | D-pad | Pick a chat | Scroll | Aim at a key |
 | A | Open | Write | Type |
 | B | | | Delete |
-| Y, X | | | Cursor left, right |
+| Y, X | Which LEDs, how bright | | Cursor left, right |
 | Start, tapped | | | Send |
 | Start, held | | | The D-pad moves the cursor |
 | Menu | Quit | Back to the chats | Back to reading |
+
+## New messages
+
+While the app is open, a new message flashes the LEDs on top and under Select and Start once, white. In the list of chats,
+Y picks which of them, or none, and X how bright. The LEDs flash even when NextUI has them turned off, and go back to
+how they were.
 
 ## Delivery
 
@@ -50,7 +56,7 @@ public key, with the name in the first line. Each message is a line:
     + 2026-12-20 00:19:47 hello from the brick
 
 The first character is `*` new, `<` read, `.` sending, `+` delivered, `!` no reply, `>` sent to a channel.
-A new line in a message is `\n`. Deleting a file deletes that history.
+A new line in a message is `\n`. Deleting a file deletes that history. `leds.txt` keeps the LED setting.
 
 ## Build
 

@@ -1,7 +1,11 @@
-// Flashes LEDs of the Brick for a bell, then puts back how they were.
-// FOLDER is /sys/class/led_anim. The LED on top is "m" there, those under Select and Start are "f1" and "f2".
+// Flashes LEDs of the Brick when an app has something to tell, then puts back how they were.
+// The folder is LED, but for tests. The LED on top is "m" there, those under Select and Start are "f1" and "f2".
 // The driver does the blink and ends it by itself.
 #include <stdio.h>
+
+#ifndef LED
+#define LED "/sys/class/led_anim"
+#endif
 
 enum { BELL_TOP = 1, BELL_BUTTONS = 2, BELL_ALL = 3, BELL_MS = 300, BELL_FILES = 14 };
 static const struct { int light; const char *name, *flash; } BELL[BELL_FILES] = {
@@ -10,6 +14,10 @@ static const struct { int light; const char *name, *flash; } BELL[BELL_FILES] = 
     {BELL_TOP, "effect_cycles_m", "1\n"}, {BELL_BUTTONS, "effect_cycles_f1", "1\n"}, {BELL_BUTTONS, "effect_cycles_f2", "1\n"},
     {BELL_TOP, "effect_duration_m", "300\n"}, {BELL_BUTTONS, "effect_duration_f1", "300\n"}, {BELL_BUTTONS, "effect_duration_f2", "300\n"},
     {BELL_TOP, "effect_m", "5\n"}, {BELL_BUTTONS, "effect_f1", "5\n"}, {BELL_BUTTONS, "effect_f2", "5\n"}}; // 5 is one blink, and starts it
+
+// What to offer in an app: which lights, and how bright. 60 is the driver's limit.
+static const char *const BELLS[] = {"Off", "Top LED", "Select and Start", "Top LED, Select and Start"};
+static const struct { const char *name; int value; } BRIGHTNESS[] = {{"Low", 10}, {"Medium", 30}, {"High", 60}};
 
 typedef struct {
     int on; // the lights that are flashing
