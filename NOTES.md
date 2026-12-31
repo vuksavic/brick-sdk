@@ -584,6 +584,10 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
   - `rtl_433` ignores signals below about -12 dB unless it gets `-Y autolevel`. With it, a made-up sensor at -22 dB decoded.
   - CPU time on the laptop at 960 kS/s, in percent of one core: spectrum 0.8, burst finder 0.8, broadcast FM 3.4, other
     modes 1.7. To be measured on the Brick.
+  - (V) On the Brick, from recordings: `rtl_433` decoded 7 s at 250 kS/s in under 1 s, and `radio-dab` 11.7 s of DAB+ at
+    2.048 MS/s in about 2.6 s.
+  - `adb shell` lacks the `LD_LIBRARY_PATH` that NextUI gives its paks, and the Brick's SDL has no `dummy` video driver.
+  - `multimon-ng` does not flush its FLEX lines, so through a pipe they came late: `radio/multimon-ng.patch`.
 
 ## Sources
 

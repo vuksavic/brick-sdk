@@ -25,6 +25,7 @@
 /meshcore/*.pak/
 /radio/deps/
 /radio/test
+/radio/test-app
 /radio/radio
 /radio/radio-host
 /radio/*.pak/

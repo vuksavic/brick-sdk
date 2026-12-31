@@ -1,0 +1,23 @@
+Radio reads this through a pipe, where a line without a flush waits until 4096 bytes are there: FLEX messages came
+late or never. And the line break of one error message was inside its JSON, so the next message was lost with it.
+--- a/unixinput.c
++++ b/unixinput.c
+@@ -341,6 +341,7 @@
+     char *json = cJSON_PrintUnformatted(json_output);
+     if (json) {
+         fprintf(stdout, "%s\n", json);
++        fflush(stdout);
+         cJSON_free(json);
+     }
+ }
+--- a/pocsag.c
++++ b/pocsag.c
+@@ -944,7 +944,7 @@
+                         verbprintf(2, "%s: Warning: Message too long\n",
+                                    s->dem_par->name);
+                     } else {
+-                        fprintf(stdout, "{\"error\": \"%s: Warning: Message too long\n\"}", s->dem_par->name);
++                        fprintf(stdout, "{\"error\": \"%s: Warning: Message too long\"}\n", s->dem_par->name);
+                         fflush(stdout);
+                     }
+                     /* Message too long indicates we're decoding garbage - lose sync */

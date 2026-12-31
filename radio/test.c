@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 #include "dongle.h"
 #include "dsp.h"
+#include "tuner.h"
 #include "settings.h"
 #include "decode.h"
 #include "record.h"
@@ -131,7 +132,7 @@ static void reading(void) {
     dongle_close(&d);
 
     // a file in place of a dongle: its name says how it was made, and it starts over at its end
-    char path[] = "/tmp/433.92M_250k_radio-test.cu8";
+    char path[] = "433.92M_250k_radio-test.cu8";
     FILE *f = fopen(path, "wb");
     for (int i = 0; i < 20000; i++) fputc(i & 255, f);
     fclose(f);
@@ -148,7 +149,7 @@ static void reading(void) {
     static const char *const ODD[] = {"433.92M_19200k_x.cu8", "433.92M_0k_x.cu8", "433.92M_-250k_x.cu8", "433.92M_nank_x.cu8",
                                       "-5M_250k_x.cu8", "9999M_250k_x.cu8", "infM_250k_x.cu8"};
     for (int i = 0; i < 7; i++) {
-        snprintf(path, sizeof path, "/tmp/%s", ODD[i]);
+        snprintf(path, sizeof path, "%s", ODD[i]);
         fclose(fopen(path, "wb"));
         assert(dongle_open(&d, path) == -1 && !d.file);
         remove(path);
@@ -305,16 +306,18 @@ static void tuning(void) {
 
 static void kept(void) {
     settings a = DEFAULTS, b = DEFAULTS;
-    char path[] = "/tmp/radio-settings-XXXXXX";
+    char path[] = "settings-XXXXXX";
     int fd = mkstemp(path);
     assert(fd >= 0);
     a.gain = 402, a.squelch = -50, a.over = 14, a.rate433 = 960000, a.ppm = -3, a.hz = 7100000, a.mode = LSB, a.step = 0;
+    a.band = BAND_DAB, a.fm = 98300000, a.am = 1008000, a.block = 30, a.station = 0x4daa;
+    keep(a.kept[0], 98300000), keep(a.kept[0], 89100000), keep(a.kept[1], 1008000);
     assert(settings_save(&a, path));
     settings_load(&b, path);
     assert(!memcmp(&a, &b, sizeof a));
 
     FILE *f = fopen(path, "w"); // out of range, unknown, broken and empty lines change nothing
-    fputs("gain 9999\nppm x\nmode 77\nstep -1\nhz 5\nrate433 300000\nwhat 5\n\nsquelch -40\ngain", f);
+    fputs("kept_fm 5\nkept_fm 98350001\nkept_fm 98300000\nkept_am x\nblock 38\ngain 9999\nppm x\nmode 77\nstep -1\nhz 5\nrate433 300000\nwhat 5\n\nsquelch -40\ngain", f);
     fclose(f);
     b = a;
     settings_load(&b, path);
@@ -576,6 +579,14 @@ static void recording(void) {
     n = collect(back, sizeof back, &files, name);
     assert(files == 1 && n == (int)sizeof back && !memcmp(back, data, sizeof data) && !memcmp(back + sizeof data, data, sizeof data));
 
+    begin(433920000, 250000, 0); // from raw samples to sound: another recording, so its size starts again
+    snprintf(name, sizeof name, "%s", rec.name);
+    record_add(&rec, data, 100000);
+    assert(record_start(&rec, folder, 100300000, 48000, 1) && !rec.bytes);
+    record_add(&rec, data, 50);
+    record_stop(&rec);
+    assert(rec.bytes == 50 && collect(back, sizeof back, &files, name) == 100000 && collect(back, sizeof back, &files, rec.name) == 44 + 50);
+
     rec.spare = 1LL << 60;
     assert(!record_start(&rec, folder, 433920000, 250000, 0));
     assert(!strcmp(rec.problem, "Recording stopped, the card is full"));
@@ -708,6 +719,8 @@ static void sound(void) {
         demod_start(&m, NFM, rate, 0);
         assert(m.working == (rate <= 2400000));
     }
+    demod_start(&m, DAB, 960000, 0); // has its own decoder
+    assert(!m.working);
     free(t.iq);
 }
 
@@ -738,7 +751,118 @@ static void clocks(void) {
     assert(queue_take(&q, out, 512, 4800) && q.n <= 4800);
 }
 
+// ---- the tuner
+
+static void put(float *db, uint32_t centre, uint32_t rate, int hz, int wide, float level) {
+    for (int i = 0; i < BINS; i++) {
+        double off = fabs(centre + (i - BINS / 2) * (double)rate / BINS - hz);
+        if (off < wide) db[i] = fmaxf(db[i], level - (float)(12 * off / wide)); // stations are strongest in the middle
+    }
+}
+
+// Seeks as the app does, over a band with these stations. Returns the frequency, 0 for none.
+static int seek_over(const band *b, const int *station, int n, int from, int by, int *hops) {
+    static float db[BINS];
+    uint32_t centre = 0;
+    seek s;
+    seek_start(&s, b, from, by);
+    for (*hops = 0; *hops < 500; ++*hops) {
+        centre = receiver_centre((uint32_t)seek_tuned(&s), centre);
+        for (int i = 0; i < BINS; i++) db[i] = -60 + (float)(i % 3);
+        for (int i = 0; i < n; i++) put(db, centre, 960000, station[i], b == &BAND[BAND_FM] ? 110000 : 5000, -35);
+        int found = seek_look(&s, b, db, -59, centre, 960000);
+        if (found) return found > 0 ? s.look : 0;
+    }
+    assert(!"it goes on for ever");
+    return 0;
+}
+
+static void seeking(void) {
+    const band *fm = &BAND[BAND_FM], *am = &BAND[BAND_AM];
+    const int F[] = {87500000, 89100000, 89400000, 98300000, 108000000}, A[] = {531000, 684000, 702000, 1602000};
+    int hops;
+    for (int i = 0; i < 5; i++) { // each leads to the next, in both directions, and around the ends
+        assert(seek_over(fm, F, 5, F[i], 1, &hops) == F[(i + 1) % 5]);
+        assert(seek_over(fm, F, 5, F[i], -1, &hops) == F[(i + 4) % 5] && hops < 60);
+    }
+    for (int i = 0; i < 4; i++) {
+        assert(seek_over(am, A, 4, A[i], 1, &hops) == A[(i + 1) % 4]);
+        assert(seek_over(am, A, 4, A[i], -1, &hops) == A[(i + 3) % 4]);
+    }
+    assert(seek_over(fm, F, 5, 95000000, 1, &hops) == 98300000 && seek_over(fm, F, 5, 95000000, -1, &hops) == 89400000);
+    assert(!seek_over(fm, F, 0, 95000000, 1, &hops) && !seek_over(am, A, 0, 900000, -1, &hops)); // an empty band ends
+    assert(seek_over(fm, F + 3, 1, 98300000, 1, &hops) == 98300000);                             // the only one: back to it
+}
+
+static void keeping(void) {
+    int k[KEPT] = {0};
+    assert(!kept_next(k, 100, 1));
+    assert(keep(k, 300) == 1 && keep(k, 100) == 1 && keep(k, 200) == 1);
+    assert(k[0] == 100 && k[1] == 200 && k[2] == 300 && !k[3]);
+    assert(kept_next(k, 100, 1) == 200 && kept_next(k, 300, 1) == 100 && kept_next(k, 100, -1) == 300 && kept_next(k, 150, -1) == 100);
+    assert(keep(k, 200) == 0 && k[1] == 300 && !k[2]); // once more: forgotten
+    for (int i = 0; i < KEPT - 2; i++) assert(keep(k, 1000 + i) == 1);
+    assert(keep(k, 5) == -1 && k[0] == 100 && keep(k, 100) == 0);
+}
+
+static void dab(void) {
+    static dab_info i;
+    char many[20];
+    memset(&i, 0, sizeof i);
+    dab_take(&i, 'E', "Test Ensemble   ", 16);
+    dab_take(&i, 'S', "4dab Zwei T\xc3\xb6ne       ", 21);
+    dab_take(&i, 'S', "4daa Tone One", 13);
+    dab_take(&i, 'Q', "1 13.0", 6);
+    dab_take(&i, 'T', "Now:\n\x01Song", 10);
+    assert(!strcmp(i.block, "Test Ensemble") && i.n == 2 && i.sync == 1 && i.snr == 13);
+    assert(i.station[0].id == 0x4daa && !strcmp(i.station[0].name, "Tone One") && !strcmp(i.station[1].name, "Zwei T\xc3\xb6ne"));
+    assert(!strcmp(i.text, "Now:  Song"));
+    dab_take(&i, 'S', "4daa New Name", 13); // it changed its name
+    assert(i.n == 2 && !strcmp(i.station[dab_at(&i, 0x4daa)].name, "New Name") && dab_at(&i, 1) == -1);
+    static char longest[1000];
+    memset(longest, 'x', sizeof longest);
+    for (int at = 1; at + 1 < (int)sizeof longest; at += 2) longest[at] = '\xc3', longest[at + 1] = '\xb6';
+    dab_take(&i, 'T', longest, sizeof longest);
+    assert(strlen(i.text) < sizeof i.text && (i.text[strlen(i.text) - 1] & 0xc0) == 0x80); // not cut inside a letter
+    for (int k = 0; k < 200; k++) snprintf(many, sizeof many, "%x N%d", k + 1, k), dab_take(&i, 'S', many, (int)strlen(many));
+    assert(i.n == DAB_MAX);
+    dab_take(&i, 'S', "", 0), dab_take(&i, 'S', "zz", 2), dab_take(&i, 'Q', "", 0), dab_take(&i, '?', "x", 1); // nonsense
+    assert(!strcmp(BLOCK[0].name, "5A") && BLOCK[0].khz == 174928 && !strcmp(BLOCK[BLOCKS - 1].name, "13F") && BLOCK[BLOCKS - 1].khz == 239200);
+}
+
+static void records(void) {
+    static child c;
+    uint8_t data[CHILD_LINE];
+    char kind;
+    int n = -1;
+    assert(child_start(&c, (char *[]){"printf", "E\\003\\000abcQ\\000\\000A\\004\\000\\001\\000\\n\\002S\\005\\000xy", NULL}));
+    for (int i = 0; i < 200 && n < 0; i++, usleep(5000)) n = child_record(&c, &kind, data);
+    assert(n == 3 && kind == 'E' && !memcmp(data, "abc", 3));
+    assert(!child_record(&c, &kind, data) && kind == 'Q');
+    assert(child_record(&c, &kind, data) == 4 && kind == 'A' && !memcmp(data, "\1\0\n\2", 4));
+    assert(child_record(&c, &kind, data) == -1); // half of one
+    child_stop(&c);
+    assert(child_start(&c, (char *[]){"printf", "A\\377\\377abc", NULL})); // longer than any it sends: not one of ours
+    for (int i = 0; i < 20; i++, usleep(5000)) assert(child_record(&c, &kind, data) == -1);
+    assert(!child_feed(&c, "", 0, 0)); // so it is started again
+    child_stop(&c);
+}
+
+// A decoder that stops now and then is started again. One that never runs is given up.
+static void again(void) {
+    static child c;
+    unsigned now = 100000;
+    memset(&c, 0, sizeof c);
+    assert(child_again(&c, now) == AGAIN && child_again(&c, now + 500) == WAIT);
+    for (int i = 0; i < 20; i++) assert(child_again(&c, now += 60000) == AGAIN);
+    assert(child_again(&c, now += 1100) == AGAIN && child_again(&c, now += 1100) == AGAIN && child_again(&c, now += 1100) == AGAIN);
+    assert(child_again(&c, now += 1100) == GIVE_UP);
+    for (int i = 0; i < 20; i++) assert(child_again(&c, now += 1100) == WAIT);
+}
+
 int main(void) {
+    char here[] = "/tmp/radio-test-files-XXXXXX";
+    assert(mkdtemp(here) && !chdir(here)); // so that two of these can run at once
     v3("RTLSDRBlog", "Blog V3");
     v3("Realtek", "RTL2838UHIDIR"); // what older ones say
     v4("Blog V4");
@@ -756,6 +880,12 @@ int main(void) {
     recording();
     sound();
     clocks();
+    seeking();
+    keeping();
+    dab();
+    records();
+    again();
+    assert(!rmdir(here)); // and it is empty again
     printf("radio ok\n");
     return 0;
 }

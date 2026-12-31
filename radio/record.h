@@ -152,8 +152,8 @@ static void record_stop(recorder *r) {
 
 // Starts a file in `dir`. A recording that runs goes on in the new file. Returns 0, and sets r->problem, on failure.
 static int record_start(recorder *r, const char *dir, uint32_t hz, uint32_t rate, int wav) {
-    if (r->running) record_stop(r);
-    else r->bytes = 0;
+    if (!r->running || r->wav != wav) r->bytes = 0;
+    record_stop(r);
     snprintf(r->dir, sizeof r->dir, "%s", dir);
     r->hz = hz, r->rate = rate, r->wav = wav;
     r->in = r->out = 0;

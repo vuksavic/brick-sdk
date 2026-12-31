@@ -6,14 +6,15 @@
 PAK := Radio.pak
 FONT ?= ../fonts/JetBrainsMono-Regular.ttf
 SHARED := ../d9/sdl
-SOURCES := main.c dongle.h dsp.h decode.h record.h settings.h $(SHARED)/screen.h $(SHARED)/d9.h
+SOURCES := main.c dongle.h dsp.h tuner.h decode.h record.h settings.h $(SHARED)/screen.h $(SHARED)/d9.h
 FLAGS := -O3 -ffast-math -Wall -Wextra -Wno-unused-function
 IMAGE := ghcr.io/loveretro/tg5040-toolchain:latest
 
-# once with the checks for bad memory use, once built the way the app is
+# once with the checks for bad memory use, once built the way the app is, at the same time
 test:
-	cc -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -Ideps/host/include test.c -o test -lpthread -lm && ./test
-	cc $(FLAGS) -Ideps/host/include test.c -o test -lpthread -lm && ./test
+	cc -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -Ideps/host/include test.c -o test -lpthread -lm
+	cc $(FLAGS) -Ideps/host/include test.c -o test-app -lpthread -lm
+	./test & ./test-app && wait $$!
 
 radio-host: $(SOURCES)
 	cc $(FLAGS) -Ideps/host/include main.c -o $@ deps/host/lib/librtlsdr.a deps/host/lib/libusb-1.0.a \
@@ -39,10 +40,11 @@ radio: $(SOURCES)
 # copy-ready NextUI pak: adb push Radio.pak /mnt/SDCARD/Tools/tg5040/
 pak: docker
 	mkdir -p "$(PAK)/licences"
-	cp radio deps/brick/bin/rtl_433 deps/brick/bin/multimon-ng launch.sh "$(PAK)/"
+	cp radio deps/brick/bin/rtl_433 deps/brick/bin/multimon-ng deps/brick/bin/radio-dab launch.sh "$(PAK)/"
 	cp "$(FONT)" "$(PAK)/font.ttf"
 	cp "$(dir $(FONT))LICENSE-JetBrainsMono.txt" ../LICENSE "$(PAK)/licences/"
-	for p in libusb rtl-sdr rtl_433 multimon-ng; do cp deps/src/$$p/COPYING "$(PAK)/licences/$$p.txt" || exit 1; done
+	for p in libusb rtl-sdr rtl_433 multimon-ng welle.io; do cp deps/src/$$p/COPYING "$(PAK)/licences/$$p.txt" || exit 1; done
 	sed -n 's/^  get //p' deps.sh > "$(PAK)/licences/SOURCES.txt"
+	cp multimon-ng.patch dab.cpp "$(PAK)/licences/"
 
 .PHONY: test host deps deps-brick docker pak

@@ -124,6 +124,19 @@ What the app says when something is missing or fails:
   the Brick (see `NOTES.md`). The dongle and the sound chip have different clocks, so the thread drops or
   repeats a sample when the buffer drifts.
 
+## Tuner
+
+Added after the first version: a third view like a table radio, with a dial, a needle and three bands.
+
+- FM and AM use the receiver's sound. Seeking reads the spectrum, which shows several channels at once, so the dongle
+  moves only when all of those were looked at. A station is 10 dB over the noise and stronger than both neighbours.
+- DAB+ is a child process, `radio-dab`, for the same reasons as `rtl_433`: raw samples in at 2.048 MS/s, records out with
+  the stations' names, the text and the sound. It is our `dab.cpp` around the receiver of welle.io (`13563f4`), which brings
+  its own FFT, AAC and MP2 decoders and has fast code for the Brick's processor. Its own program is not used, because it wants to
+  own the dongle and the sound card.
+- Changing the station starts the child again. That costs about a second of silence and needs no commands to it.
+- On the Brick it decoded 11.7 s of a made-up block in about 2.6 s.
+
 ## V3 and V4
 
 `librtlsdr` 2.0.3 (`797f814`) supports both. They share a USB id, so the driver and the app tell them apart by the
@@ -165,7 +178,8 @@ SDR++'s own readme lists three as working: the analog radio, M17 and Meteor.
 | Pagers | `multimon-ng` as a child process, like `rtl_433`. SDR++ lists its own as unfinished, and the FLEX part is an empty stub |
 | M17 | Later, if wanted. It needs `codec2` and part of SDR++'s signal library |
 | Meteor weather satellite | Left out. It saves raw symbols, and another program has to turn them into a picture |
-| VOR, DAB, analog TV, SSTV, HRPT, Falcon 9 | Left out. Listed as unfinished |
+| DAB | Left out, SDR++ lists it as unfinished. DAB+ comes from welle.io, see "Tuner" |
+| VOR, analog TV, SSTV, HRPT, Falcon 9 | Left out. Listed as unfinished |
 
 ## Files
 

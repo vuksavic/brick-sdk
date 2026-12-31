@@ -13,6 +13,7 @@
 
 #define STUCK_MS 2000
 #define CHILD_BUFFER (4 << 20) // what the pipe does not take yet, 2 s at 960 kS/s
+#define CHILD_LINE 4096
 
 typedef struct {
     pid_t pid; // 0 when not running
@@ -20,8 +21,10 @@ typedef struct {
     uint8_t left[CHILD_BUFFER];
     int left_n;
     unsigned took;  // when the pipe last took something, or there was nothing to take
-    char line[4096];
+    char line[CHILD_LINE];
     int line_n, skip;
+    unsigned again; // when it was last started again
+    int quick;      // how often that was soon after the time before
 } child;
 
 static int child_start(child *c, char *const argv[]) {
@@ -99,6 +102,31 @@ static int child_line(child *c, char *line, int size) {
         if (n <= 0) return 0;
         c->line_n += (int)n;
     }
+}
+
+// For a child that prints records: a letter, the length as two bytes, and the content, up to CHILD_LINE of it.
+// Returns the length, or -1 when there is none yet.
+static int child_record(child *c, char *kind, uint8_t *data) {
+    ssize_t got = c->pid ? read(c->out, c->line + c->line_n, sizeof c->line - (size_t)c->line_n) : 0;
+    if (got > 0) c->line_n += (int)got;
+    if (c->line_n < 3) return -1;
+    int n = (uint8_t)c->line[1] | (uint8_t)c->line[2] << 8;
+    if (n + 3 > CHILD_LINE) child_stop(c), c->line_n = 0; // not what it prints
+    if (n + 3 > c->line_n) return -1;
+    *kind = c->line[0];
+    memcpy(data, c->line + 3, (size_t)n);
+    c->line_n -= n + 3;
+    memmove(c->line, c->line + n + 3, (size_t)c->line_n);
+    return n;
+}
+
+// Whether to start a child that is gone again: not in a hurry, and not for ever when it never stays.
+enum { WAIT, AGAIN, GIVE_UP };
+static int child_again(child *c, unsigned now_ms) {
+    if (c->quick > 3 || now_ms - c->again < 1000) return WAIT;
+    c->quick = now_ms - c->again < 5000 ? c->quick + 1 : 0;
+    c->again = now_ms;
+    return c->quick > 3 ? GIVE_UP : AGAIN;
 }
 
 // ---- a line of JSON

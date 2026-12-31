@@ -204,7 +204,7 @@ static int finder_add(finder *f, const uint8_t *data, int n, burst *out, int max
 
 // ---- the receiver
 
-enum { WFM, NFM, AM, USB, LSB, PAGER, MODES };
+enum { WFM, NFM, AM, USB, LSB, PAGER, MODES, DAB = MODES };
 
 // Where to tune the dongle to hear `hz`: off to the side, away from the false signal at its centre. It stays where it
 // is while that is good enough, so small steps only move the mark on the waterfall.
@@ -287,6 +287,7 @@ static void demod_start(demod *d, int mode, uint32_t rate, int32_t shift) {
     d->mode = mode;
     d->rate = rate;
     d->at.re = 1;
+    if (mode == DAB) return; // has its own decoder, see dab.cpp
     int taps = (mode == WFM ? 33 : 8) * every + 1;
     d->working = rate % (uint32_t)wide == 0 && every > 0 && taps <= TAPS;
     if (!d->working) return;

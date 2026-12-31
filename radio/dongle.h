@@ -1,5 +1,6 @@
 // The RTL-SDR dongle: a Blog V3, a Blog V4, or a raw recording in its place. No drawing.
 #include <rtl-sdr.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,7 +14,7 @@ typedef struct {
     char name[64];             // "RTLSDRBlog Blog V4", for the log
     int v4, direct, gain, ppm; // gain in tenths of dB, -1 automatic
     uint32_t centre, rate;
-    volatile int stop;
+    atomic_int stop;
     void (*got)(const uint8_t *iq, int n, void *ctx);
     void *ctx;
 } dongle;
