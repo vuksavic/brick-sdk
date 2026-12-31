@@ -143,6 +143,16 @@ static void reading(void) {
     dongle_close(&d);
     remove(path);
     assert(dongle_open(&d, path) == -1);
+
+    // names that ask for what no dongle does
+    static const char *const ODD[] = {"433.92M_19200k_x.cu8", "433.92M_0k_x.cu8", "433.92M_-250k_x.cu8", "433.92M_nank_x.cu8",
+                                      "-5M_250k_x.cu8", "9999M_250k_x.cu8", "infM_250k_x.cu8"};
+    for (int i = 0; i < 7; i++) {
+        snprintf(path, sizeof path, "/tmp/%s", ODD[i]);
+        fclose(fopen(path, "wb"));
+        assert(dongle_open(&d, path) == -1 && !d.file);
+        remove(path);
+    }
 }
 
 // ---- made-up signals
@@ -417,6 +427,23 @@ static void list(void) {
     assert(rows_n == ROWS_MAX && rows[0].hz == MHZ + 299 * 30000);
 }
 
+static void pagers(void) {
+    static const struct { const char *line, *text; } SAY[] = {
+        {"{\"demod_name\":\"POCSAG1200\",\"address\":273040,\"function\":3,\"alpha\":\"+++TIME=0008300324<NUL>\"}", "273040  +++TIME=0008300324"},
+        {"{\"demod_name\":\"POCSAG512\",\"address\":8,\"function\":0,\"numeric\":\"0123 456\"}", "8  0123 456"},
+        {"{\"demod_name\":\"POCSAG512\",\"address\":9,\"function\":0,\"skyper\":\"Wetter<CR><LF>heute: <5 Grad\"}", "9  Wetter  heute: <5 Grad"},
+        {"{\"capcode\":1234567,\"demod_name\":\"flex_alphanumeric\",\"message\":\"Call the desk\"}", "1234567  Call the desk"}};
+    char out[220];
+    for (int i = 0; i < 4; i++) {
+        assert(pager_text(f, json_fields(SAY[i].line, f, 24), out, sizeof out));
+        assert(!strcmp(out, SAY[i].text));
+    }
+    strcpy(out, "as it was");
+    assert(!pager_text(f, json_fields("{\"demod_name\":\"POCSAG1200\",\"address\":671968,\"function\":1}", f, 24), out, sizeof out));
+    assert(!pager_text(f, json_fields("{\"address\":5,\"alpha\":\"<NUL><NUL>\"}", f, 24), out, sizeof out)); // nothing to read
+    assert(!pager_text(f, json_fields("{\"alpha\":\"nobody\"}", f, 24), out, sizeof out) && !strcmp(out, "as it was"));
+}
+
 static void children(void) {
     static uint8_t much[1 << 20];
     char line[200];
@@ -675,6 +702,12 @@ static void sound(void) {
 
     t.rate = 250000; // a recording at a rate that has no sound: silence, and no harm
     assert(hear(&t, NFM, 65536, out, 0) == 0);
+    for (uint32_t rate = 240000; rate <= 48000000; rate += 240000) { // nor at one whose filters would not fit
+        demod_start(&m, WFM, rate, 0);
+        assert(m.working == (rate <= 2880000));
+        demod_start(&m, NFM, rate, 0);
+        assert(m.working == (rate <= 2400000));
+    }
     free(t.iq);
 }
 
@@ -718,6 +751,7 @@ int main(void) {
     kept();
     json();
     list();
+    pagers();
     children();
     recording();
     sound();

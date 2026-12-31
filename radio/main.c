@@ -206,15 +206,45 @@ static void *sound_thread(void *ctx) {
     return NULL;
 }
 
+#define PAGES 7 // messages on screen, and no more are kept
+static struct { double at; char text[220]; } pages[PAGES]; // newest first, under `lock`
+static child multimon;
 static demod ear;
 static recorder rec;
+
+static void start_pager(void) {
+    child_stop(&multimon);
+    if (!child_start(&multimon, (char *[]){"multimon-ng", "-q", "--json", "-t", "raw", "-a", "POCSAG512", "-a", "POCSAG1200",
+                                           "-a", "POCSAG2400", "-a", "FLEX", "-", NULL})) printf("multimon-ng: %s\n", strerror(errno));
+}
+
+static void work_pager(const int16_t *sound, int n) {
+    static unsigned failed;
+    static char line[4096];
+    char text[sizeof pages->text];
+    field f[24];
+    if (!child_feed(&multimon, sound, n * 2, ticks()) && ticks() - failed > 1000) {
+        failed = ticks();
+        notice("Decoder restarted, some messages were missed");
+        start_pager();
+    }
+    while (child_line(&multimon, line, sizeof line)) {
+        if (!pager_text(f, json_fields(line, f, COUNT(f)), text, sizeof text)) continue;
+        pthread_mutex_lock(&lock);
+        memmove(pages + 1, pages, sizeof pages - sizeof *pages);
+        pages->at = wall();
+        strcpy(pages->text, text);
+        pthread_mutex_unlock(&lock);
+    }
+}
 
 // The receiver's share of the work: what is heard at the tuned frequency.
 static void work_receiver(const uint8_t *iq, int n) {
     static int16_t out[1 << 13];
     int made = demod_add(&ear, iq, n, out);
     if (rec.running && rec.wav) record_add(&rec, out, made * 2);
-    if (ear.mode != PAGER) {
+    if (ear.mode == PAGER) work_pager(out, made);
+    else {
         pthread_mutex_lock(&queue_lock);
         queue_add(&heard_queue, out, made);
         pthread_mutex_unlock(&queue_lock);
@@ -228,10 +258,12 @@ static void set_ear(const settings *w, int on, int moved, uint32_t centre, uint3
     int32_t to = (int32_t)((int64_t)w->hz - centre);
     if (on && (moved || !was_on || w->mode != ear.mode)) {
         demod_start(&ear, w->mode, rate, to);
+        if (w->mode == PAGER) start_pager();
         pthread_mutex_lock(&queue_lock);
         heard_queue.n = heard_queue.playing = 0;
         pthread_mutex_unlock(&queue_lock);
     } else if (on && to != shift) demod_tune(&ear, to);
+    if (!on || w->mode != PAGER) child_stop(&multimon);
     shift = to;
     was_on = on;
     ear.squelch = (float)w->squelch;
@@ -358,6 +390,7 @@ static void *signal_thread(void *ctx) {
         pthread_mutex_unlock(&lock);
     }
     child_stop(&rtl_433);
+    child_stop(&multimon);
     record_stop(&rec);
     return NULL;
 }
@@ -488,6 +521,46 @@ static void draw_spectrum(int top, int h) {
     text_right(small, GREY, 496, top, edge);
 }
 
+static void clock_text(char *out, size_t size, double at) {
+    time_t t = (time_t)at;
+    strftime(out, size, "%H:%M:%S", localtime(&t));
+}
+
+// How much of `s` fits in `max` letters, up to a space when there is one, and never half a letter.
+static int fits(const char *s, int max) {
+    int len = (int)strlen(s), cut;
+    if (len <= max) return len;
+    for (cut = max; cut && s[cut] != ' '; cut--) {}
+    if (cut < max / 2)
+        for (cut = max; cut && (s[cut] & 0xc0) == 0x80; cut--) {}
+    return cut;
+}
+
+static void draw_pages(int top) {
+    static typeof(*pages) show[PAGES];
+    char line[64];
+    pthread_mutex_lock(&lock);
+    memcpy(show, pages, sizeof show);
+    pthread_mutex_unlock(&lock);
+    if (!show[0].at) text(small, GREY, 1, 256, top + 100, "No messages yet. Tune to a pager channel");
+    for (int i = 0; i < PAGES && show[i].at; i++) {
+        int y = top + 29 * i, address = (int)strcspn(show[i].text, " ");
+        const char *p = show[i].text + address + 2;
+        box(16, y, 480, 27, PANEL);
+        clock_text(line, sizeof line, show[i].at);
+        text(small, GREY, 0, 24, y - 1, line);
+        snprintf(line, sizeof line, "%.*s", address, show[i].text);
+        text(small, GREY, 0, 24, y + 11, line);
+        for (int row = 0; row < 2 && *p; row++) {
+            int n = fits(p, 52), more = row && p[n];
+            snprintf(line, sizeof line, more ? "%.*s…" : "%.*s", n, p);
+            text(small, WHITE, 0, 112, y - 1 + 12 * row, line);
+            p += n;
+            p += *p == ' ';
+        }
+    }
+}
+
 static void draw_receiver(void) {
     char line[64], step[20];
     snprintf(line, sizeof line, STEPS[set.step] < 1000 || set.hz % 1000 ? "%.5f MHz" : "%.3f MHz", set.hz / 1e6);
@@ -495,20 +568,22 @@ static void draw_receiver(void) {
     text_right(big, WHITE, 496, 8, MODE[set.mode]);
     hz_text(step, sizeof step, STEPS[set.step]);
     pthread_mutex_lock(&lock);
-    snprintf(line, sizeof line, shared.mute ? "muted  step %s" : "step %s", step);
+    snprintf(line, sizeof line, shared.mute && set.mode != PAGER ? "muted  step %s" : "step %s", step);
     int mute = shared.mute;
     pthread_mutex_unlock(&lock);
     text_right(small, GREY, 496, 28, line);
     if (!missing(52, 356)) {
         draw_spectrum(52, 100);
         if (recording_text(line, sizeof line)) text(small, WHITE, 1, 256, 58, line); // level with the ends of the band
-        fall_draw(156, 200);
+        if (set.mode == PAGER) draw_pages(156);
+        else fall_draw(156, 200);
         int x = x_of(set.hz);
         SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
         SDL_RenderDrawLine(ren, x, 152 * 2, x, 156 * 2 - 1); // the tuned frequency, between the two pictures
         SDL_RenderDrawLine(ren, x + 1, 152 * 2, x + 1, 156 * 2 - 1);
     }
-    buttons(mute ? "A: type  B: sound  X: mode  Y: 433 MHz  Start: options  Menu: quit"
+    if (set.mode == PAGER) buttons("A: type  X: mode  Y: 433 MHz  Start: options  Menu: quit");
+    else buttons(mute ? "A: type  B: unmute  X: mode  Y: 433 MHz  Start: options  Menu: quit"
                  : "A: type  B: mute  X: mode  Y: 433 MHz  Start: options  Menu: quit");
 }
 
@@ -531,11 +606,6 @@ static int list_take(void) {
         if (list[i].key == picked) return i;
     picked = 0;
     return 0;
-}
-
-static void clock_text(char *out, size_t size, double at) {
-    time_t t = (time_t)at;
-    strftime(out, size, "%H:%M:%S", localtime(&t));
 }
 
 // A mark over the waterfall, as long as the signal is still in it.
@@ -742,7 +812,7 @@ static void press(unsigned pressed, int x, int y) {
     if (pressed & D9_ST) from = view, view = OPTIONS;
     set.step = within(set.step - y, 0, COUNT(STEPS) - 1);
     if (x) set.hz = within(set.hz + x * STEPS[set.step], LOWEST, HIGHEST);
-    if (pressed & D9_B) {
+    if (pressed & D9_B && set.mode != PAGER) {
         pthread_mutex_lock(&lock);
         shared.mute = !shared.mute;
         pthread_mutex_unlock(&lock);

@@ -103,7 +103,7 @@ static int child_line(child *c, char *line, int size) {
 
 // ---- a line of JSON
 
-typedef struct { char key[24], val[72]; } field;
+typedef struct { char key[24], val[200]; } field; // a pager message is the longest
 
 static const char *json_space(const char *p) { return p + strspn(p, " \t\r\n"); }
 
@@ -322,4 +322,27 @@ static void row_text(const row *r, char *out, int size) {
         snprintf(out, (size_t)size, "%s %s", r->f[i].key, r->f[i].val);
         told = 1;
     }
+}
+
+// ---- pagers
+
+// "address  text", from what multimon-ng says. Returns 0 when it has no text.
+static int pager_text(const field *f, int n, char *out, int size) {
+    static const char *const TEXT[] = {"alpha", "numeric", "skyper", "message"};
+    const char *to = field_get(f, n, "address"), *p = NULL;
+    char text[sizeof f->val];
+    int len = 0;
+    if (!to) to = field_get(f, n, "capcode");
+    for (int i = 0; i < 4 && !p; i++) p = field_get(f, n, TEXT[i]);
+    if (!to || !p) return 0;
+    while (*p) { // control characters come as <NUL>, <CR>
+        size_t name = *p == '<' ? strspn(p + 1, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") : 0;
+        int control = name >= 2 && p[1 + name] == '>';
+        text[len++] = control ? ' ' : *p;
+        p += control ? name + 2 : 1;
+    }
+    while (len && text[len - 1] == ' ') len--;
+    if (!len) return 0;
+    snprintf(out, (size_t)size, "%s  %.*s", to, len, text);
+    return 1;
 }
