@@ -2,6 +2,7 @@
 #ifndef _GNU_SOURCE // SDL may have set it
 #define _GNU_SOURCE
 #endif
+#include "bell.h"
 #include "d9.h"
 #include "keys.h"
 #include "shapes.h"
@@ -291,11 +292,48 @@ static void ssh_keys(void) {
     sprintf(clean, "rm -r %s", dir), sh(clean);
 }
 
+// The LEDs flash once for a bell, also for many at once, and then are as they were before.
+static void bell_led(void) {
+    char dir[] = "/tmp/bellXXXXXX", clean[80];
+    bell b = {0};
+    bell_step(&b, "/nonexistent", BELL_ALL, 60, 1, 10); // a device without the LEDs: nothing happens
+    assert(!b.on);
+    assert(mkdtemp(dir) && !chdir(dir));
+    sh("echo 7 >max_scale; echo 9 >max_scale_f1f2; for z in m f1 f2; do echo '00FF00 ' >effect_rgb_hex_$z; echo -1 >effect_cycles_$z;"
+       "echo 1000 >effect_duration_$z; echo 2 >effect_$z; done; cat e* max* >before");
+#define SAME "cat e* max* | cmp - before"
+#define FLASH(z) "[ $(cat effect_rgb_hex_" z ") = FFFFFF ] && [ $(cat effect_cycles_" z ") = 1 ] && [ $(cat effect_" z ") = 5 ]"
+    bell_step(&b, dir, BELL_ALL, 60, 0, 1000), sh(SAME);
+    bell_step(&b, dir, BELL_ALL, 60, 1, 1000);
+    sh("[ $(cat max_scale) = 60 ] && [ $(cat max_scale_f1f2) = 60 ] && " FLASH("m") " && " FLASH("f1") " && " FLASH("f2"));
+    bell_step(&b, dir, BELL_ALL, 60, 1, 1100); // still flashing
+    bell_step(&b, dir, BELL_ALL, 60, 0, 1000 + BELL_MS - 1);
+    sh("[ $(cat max_scale) = 60 ]");
+    bell_step(&b, dir, BELL_ALL, 60, 0, 1000 + BELL_MS), sh(SAME);
+
+    bell_step(&b, dir, BELL_TOP, 10, 1, 3000);
+    sh("[ $(cat max_scale) = 10 ] && [ $(cat max_scale_f1f2) = 9 ] && [ $(cat effect_f1) = 2 ] && " FLASH("m"));
+    bell_step(&b, dir, 0, 10, 0, 3000 + BELL_MS), sh(SAME); // turned off in the middle of a flash
+    bell_step(&b, dir, BELL_BUTTONS, 30, 1, 4000);
+    sh("[ $(cat max_scale) = 7 ] && [ $(cat max_scale_f1f2) = 30 ] && [ $(cat effect_m) = 2 ] && " FLASH("f1") " && " FLASH("f2"));
+    bell_end(&b, dir), sh(SAME); // quitting in the middle of a flash
+    bell_step(&b, dir, 0, 60, 1, 5000), sh(SAME); // off
+    assert(!chdir("/"));
+    sprintf(clean, "rm -r %s", dir), sh(clean);
+}
+
+static void term_bell(void) {
+    shell("printf '\\a'; read x");
+    for (int i = 0; i < 300 && !t.bell; i++) term_read(&t, 5), usleep(10000);
+    assert(t.bell);
+    term_close(&t);
+}
+
 int main(void) {
     signal(SIGINT, SIG_IGN); // as when started in the background: Ctrl+C has to work in the shell all the same
     assert(setlocale(LC_CTYPE, "C.UTF-8"));
     keys_chorded(), keys_start_layer(), keys_no_stray(), keys_repeat(), keys_multi(), keys_hidden();
     shapes(), ssh_keys();
-    term_text(), term_scroll(), term_keys(), term_password(), term_flood();
+    term_text(), term_scroll(), term_keys(), term_password(), term_flood(), term_bell(), bell_led();
     puts("terminal ok");
 }

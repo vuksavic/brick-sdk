@@ -14,7 +14,7 @@ btop, pfetch and OpenSSH (`ssh`, `scp`, `sftp`, `ssh-keygen`, `ssh-add`).
 | L2, R2 | Shift, space | Home, End | Home, End |
 | Select | Multi-tap or chorded | Hide the keypad | Show the keypad |
 | Start, tapped | Enter | | Enter |
-| Menu | Font, size, SSH keys, quit | | The same |
+| Menu | Font, size, bell, SSH keys, quit | | The same |
 
 Ctrl+C is: hold Start, press A, let go, then type `c`. In multi-tap, a letter stays underlined until it is
 final, and only then goes to the program. At a password prompt it is a dot.
@@ -22,6 +22,9 @@ final, and only then goes to the program. At a password prompt it is a dot.
 The keypad covers the lower part of the screen, and the rest follows the cursor. The program still has the whole screen,
 so hide the keypad for btop. Page up and down scroll through the last 2000 lines, unless a full-screen program
 is running, which gets the keys itself.
+
+A bell flashes the LEDs on top and under Select and Start once, white. The menu picks which of them, how bright, or none.
+They flash even when NextUI has the LEDs turned off, and go back to how they were.
 
 Quitting ends the shell and what runs in it. tmux sessions go on until the Brick is turned off:
 `tmux a` returns to them.
@@ -59,5 +62,5 @@ make pak          # Terminal.pak; needs Docker
 ```
 
 `term.h` runs the shell in a grid of characters with [libvterm](https://www.leonerd.org.uk/code/libvterm/), `keys.h`
-turns buttons into its keys, `glyphs.h` and `shapes.h` draw characters, `sshkeys.h` moves the SSH keys, and `main.c` is
-the screens. Typing, the keypad and the controller come from `../d9/sdl`.
+turns buttons into its keys, `glyphs.h` and `shapes.h` draw characters, `sshkeys.h` moves the SSH keys, `bell.h`
+flashes the LEDs, and `main.c` is the screens. Typing, the keypad and the controller come from `../d9/sdl`.

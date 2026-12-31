@@ -32,6 +32,7 @@ typedef struct {
     int ended, status; // the exit code, or 128 + the signal
     term_line *back[BACK_MAX]; // a ring, the oldest line at back_first
     int back_first, back_count;
+    int bell;        // it rang; set back to 0 by who shows it
     unsigned pushed; // lines that ever scrolled off
 } term;
 
@@ -57,6 +58,7 @@ static int term_prop(VTermProp prop, VTermValue *v, void *ctx) {
     if (prop == VTERM_PROP_ALTSCREEN) t->full = v->boolean;
     return t->changed = 1;
 }
+static int term_bell_rang(void *ctx) { return ((term *)ctx)->bell = 1; }
 static int term_push(int cols, const VTermScreenCell *cells, void *ctx) {
     term *t = ctx;
     size_t size = sizeof(VTermScreenCell) * (size_t)cols;
@@ -76,7 +78,7 @@ static int term_push(int cols, const VTermScreenCell *cells, void *ctx) {
 
 static int term_open(term *t, int rows, int cols, char *const argv[]) {
     static const VTermScreenCallbacks CALLS = {
-        .damage = term_damage, .movecursor = term_cursor, .settermprop = term_prop, .sb_pushline = term_push};
+        .damage = term_damage, .movecursor = term_cursor, .settermprop = term_prop, .bell = term_bell_rang, .sb_pushline = term_push};
     memset(t, 0, sizeof *t);
     struct winsize size = {.ws_row = (unsigned short)rows, .ws_col = (unsigned short)cols};
     t->pid = forkpty(&t->fd, NULL, NULL, &size);

@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #endif
 #include "../d9/sdl/screen.h"
+#include "bell.h"
 #include "glyphs.h"
 #include "keys.h"
 #include "sshkeys.h"
@@ -11,11 +12,15 @@
 
 enum { W = 1024, H = 768, PANEL_TOP = 214 }; // the panel for the keypad and the menu, in the half pixels of screen.h
 enum { TERMINAL, MENU_VIEW, SSH_KEYS } view;
-enum { M_FONT, M_SIZE, M_KEYS, M_QUIT, M_COUNT };
+enum { M_FONT, M_SIZE, M_BELL, M_BRIGHTNESS, M_KEYS, M_QUIT, M_COUNT };
 
+#define LED "/sys/class/led_anim"
 static term shell;
+static bell led;
 static keys input;
-static struct { int font, size; } set;
+static struct { int font, size, bell, brightness; } set = {0, 0, BELL_ALL, 2};
+static const char *const BELLS[] = {"Off", "Flashes the top LED", "Flashes Select and Start", "Flashes the top LED, Select and Start"};
+static const struct { const char *name; int value; } BRIGHTNESS[] = {{"Low", 10}, {"Medium", 30}, {"High", 60}}; // 60 is the driver's limit
 static int back;              // lines scrolled up
 static int top;               // the first row on screen while the panel covers some
 static int menu_at;
@@ -33,7 +38,8 @@ static void settings_save(void) {
     snprintf(part, sizeof part, "%s.new", settings_file);
     FILE *f = fopen(part, "w");
     if (!f) return (void)printf("%s: %s\n", part, strerror(errno));
-    fprintf(f, "font %s\nsize %d\nmulti %d\nkeypad %d\n", FONTS[set.font].name, set.size, input.pad.multi, input.shown);
+    fprintf(f, "font %s\nsize %d\nmulti %d\nkeypad %d\nbell %d\nbrightness %d\n", FONTS[set.font].name, set.size, input.pad.multi, input.shown,
+            set.bell, set.brightness);
     if (fclose(f) || rename(part, settings_file)) printf("%s: %s\n", settings_file, strerror(errno));
 }
 
@@ -48,6 +54,8 @@ static void settings_load(void) {
         if (sscanf(line, "size %d", &n) == 1) set.size = n;
         if (sscanf(line, "multi %d", &n) == 1) input.pad.multi = !!n;
         if (sscanf(line, "keypad %d", &n) == 1) input.shown = !!n;
+        if (sscanf(line, "bell %d", &n) == 1 && n >= 0 && n < COUNT(BELLS)) set.bell = n;
+        if (sscanf(line, "brightness %d", &n) == 1 && n >= 0 && n < COUNT(BRIGHTNESS)) set.brightness = n;
     }
     if (f) fclose(f);
     if (set.size < 0 || set.size >= font_sizes(set.font)) set.size = 0;
@@ -169,10 +177,10 @@ static void draw_shell(void) {
 // ---- menu
 
 static void menu_row(int at, const char *name, const char *value) {
-    int y = PANEL_TOP + 4 + 28 * at;
-    box(16, y, 480, 24, at == menu_at ? PICKED : PANEL);
-    text(small, WHITE, 0, 26, y + 5, name);
-    text(small, at == menu_at ? WHITE : GREY, 0, 150, y + 5, value);
+    int y = PANEL_TOP + 1 + 25 * at;
+    box(16, y, 480, 22, at == menu_at ? PICKED : PANEL);
+    text(small, WHITE, 0, 26, y + 4, name);
+    text(small, at == menu_at ? WHITE : GREY, 0, 150, y + 4, value);
 }
 
 static void draw_menu(void) {
@@ -184,13 +192,15 @@ static void draw_menu(void) {
     snprintf(line, sizeof line, "%-6s %d x %d characters", size, shell.cols, shell.rows);
     menu_row(M_FONT, "Font", FONTS[set.font].name);
     menu_row(M_SIZE, "Size", line);
+    menu_row(M_BELL, "Bell", BELLS[set.bell]);
+    menu_row(M_BRIGHTNESS, "Bell brightness", BRIGHTNESS[set.brightness].name);
     menu_row(M_KEYS, "SSH keys", "See them, or take in new ones");
     menu_row(M_QUIT, "Quit", "Ends the shell. tmux sessions stay");
     text(small, GREY, 0, 16, PANEL_TOP + 152, menu_at < M_KEYS ? "Left, Right: change   B: back" : "A: open   B: back");
     if (menu_at == M_QUIT) box(16, PANEL_TOP + 150, 480, 20, BACK), text(small, GREY, 0, 16, PANEL_TOP + 152, "A: quit   B: back");
 }
 
-// Goes on to the next font that is there, or to the next size.
+// Goes on to the next value of the row, for the font to the next one that is there.
 static void menu_change(int by) {
     if (menu_at == M_FONT) {
         do set.font = (set.font + by + FONT_COUNT) % FONT_COUNT;
@@ -199,8 +209,13 @@ static void menu_change(int by) {
     } else if (menu_at == M_SIZE) {
         int count = font_sizes(set.font);
         set.size = (set.size + by + count) % count;
+    } else if (menu_at == M_BELL || menu_at == M_BRIGHTNESS) {
+        if (menu_at == M_BELL) set.bell = (set.bell + by + COUNT(BELLS)) % COUNT(BELLS);
+        else set.brightness = (set.brightness + by + COUNT(BRIGHTNESS)) % COUNT(BRIGHTNESS);
+        bell_end(&led, LED);
+        shell.bell = 1; // shows what was picked
     } else return;
-    font_apply();
+    if (menu_at == M_FONT || menu_at == M_SIZE) font_apply();
     settings_save();
 }
 
@@ -298,6 +313,8 @@ int main(int argc, char **argv) {
         if (held != before || go == MENU || start_tapped) redraw = 1;
 
         if (term_read(&shell, 8)) redraw = 1;
+        bell_step(&led, LED, set.bell, BRIGHTNESS[set.brightness].value, shell.bell, now);
+        shell.bell = 0;
         if (back) back += (int)(shell.pushed - pushed); // the lines being read stay where they are
         if (back > shell.back_count) back = shell.back_count;
         pushed = shell.pushed;
@@ -348,6 +365,7 @@ int main(int argc, char **argv) {
         redraw = 0;
         SDL_Delay(16);
     }
+    bell_end(&led, LED);
     term_close(&shell);
     printf("quit\n");
     SDL_Quit();
