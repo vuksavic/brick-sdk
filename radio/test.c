@@ -3,6 +3,7 @@
 #include <sys/stat.h>
 #include "dongle.h"
 #include "dsp.h"
+#include "settings.h"
 
 // ---- a stand-in for the driver, which notes what it is told
 
@@ -268,6 +269,50 @@ static void bursts(uint32_t rate) {
     free(t.iq);
 }
 
+// ---- tuning and settings
+
+static void tuning(void) {
+    static const struct { const char *text; uint32_t hz; } GOOD[] = {
+        {"433.92", 433920000}, {"7.1", 7100000}, {"0.5", 500000}, {"1766", 1766000000}, {"100.", 100000000},
+        {" 14.23456 ", 14234560}};
+    static const char *const BAD[] = {"", ".", " ", "abc", "1.2.3", "-5", "0.4", "1767", "9999", "1e2", "0x10", "nan", "7 1"};
+    uint32_t hz;
+    for (int i = 0; i < 6; i++) assert(parse_mhz(GOOD[i].text, &hz) && hz == GOOD[i].hz);
+    hz = 5;
+    for (int i = 0; i < 13; i++) assert(!parse_mhz(BAD[i], &hz) && hz == 5);
+
+    // the dongle moves only when the wanted frequency gets close to its centre or its edge
+    assert(receiver_centre(100000000, 0) == 100240000);
+    assert(receiver_centre(100100000, 100240000) == 100240000); // 140 kHz below
+    assert(receiver_centre(100130000, 100240000) == 100370000);
+    assert(receiver_centre(99870000, 100240000) == 100240000);  // 370 kHz below
+    assert(receiver_centre(99850000, 100240000) == 100090000);
+}
+
+static void kept(void) {
+    settings a = DEFAULTS, b = DEFAULTS;
+    char path[] = "/tmp/radio-settings-XXXXXX";
+    int fd = mkstemp(path);
+    assert(fd >= 0);
+    a.gain = 402, a.squelch = -50, a.over = 14, a.rate433 = 960000, a.ppm = -3, a.hz = 7100000, a.mode = LSB, a.step = 0;
+    assert(settings_save(&a, path));
+    settings_load(&b, path);
+    assert(!memcmp(&a, &b, sizeof a));
+
+    FILE *f = fopen(path, "w"); // out of range, unknown, broken and empty lines change nothing
+    fputs("gain 9999\nppm x\nmode 77\nstep -1\nhz 5\nrate433 300000\nwhat 5\n\nsquelch -40\ngain", f);
+    fclose(f);
+    b = a;
+    settings_load(&b, path);
+    a.squelch = -40;
+    assert(!memcmp(&a, &b, sizeof a));
+    remove(path);
+    settings_load(&b, path); // no file: as it was
+    assert(!memcmp(&a, &b, sizeof a));
+    assert(!settings_save(&a, "/nowhere/settings.txt"));
+    close(fd);
+}
+
 int main(void) {
     v3("RTLSDRBlog", "Blog V3");
     v3("Realtek", "RTL2838UHIDIR"); // what older ones say
@@ -277,6 +322,8 @@ int main(void) {
     waterfall();
     bursts(250000);
     bursts(960000);
+    tuning();
+    kept();
     printf("radio ok\n");
     return 0;
 }

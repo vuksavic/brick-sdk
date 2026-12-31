@@ -1,0 +1,459 @@
+// A radio for the TrimUI Brick: an RTL-SDR dongle on the USB port, seen and heard. Typing is D9 (../d9).
+// dongle.h talks to the dongle, dsp.h makes sense of its samples, settings.h remembers. Three threads: one reads the
+// dongle, one works on the samples and is the only one that tunes, and the main one draws.
+#include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <sys/stat.h>
+#include "dongle.h"
+#include "dsp.h"
+#include "settings.h"
+#define D9_MAX 20
+#include "../d9/sdl/screen.h"
+
+#define ROWS_PER_S 20    // of the waterfall
+#define RETRY_MS 1000    // look for a dongle this often
+#define RING (1u << 23)  // bytes, 4 s at 960 kS/s
+
+static enum { RECEIVER, TYPE, OPTIONS } view = RECEIVER;
+static settings set = DEFAULTS;
+
+// ---- between the threads
+
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER; // for what is in `shared`
+static struct {
+    settings want;            // what the main thread asks for
+    int state;                // of the dongle: 0 none, -1 can't be opened, 1 works, 2 works but can't tune there
+    int direct;               // its tuner is not in use
+    uint32_t centre, rate;    // what the rows show
+    int tuned;                // counts the times that changed
+    float rows[8][BINS];      // new rows of the waterfall
+    int rows_n;
+} shared;
+
+static dongle radio;
+static pthread_mutex_t radio_lock = PTHREAD_MUTEX_INITIALIZER; // held while tuning, and to open or close
+static int radio_up;
+static const char *file; // a recording in place of the dongle
+static atomic_int quitting;
+
+static uint8_t ring[RING];
+static atomic_uint ring_in, ring_out; // bytes so far
+static atomic_uint lost;              // bytes that did not fit
+
+static void radio_got(const uint8_t *iq, int n, void *ctx) {
+    (void)ctx;
+    if (quitting) return dongle_stop(&radio); // main may have asked before there was a dongle to stop
+    unsigned in = ring_in, at = in % RING, len = (unsigned)n, first = RING - at < len ? RING - at : len;
+    if (RING - (in - ring_out) < len) {
+        lost += len;
+        return;
+    }
+    memcpy(ring + at, iq, first);
+    memcpy(ring, iq + first, len - first);
+    ring_in = in + len;
+}
+
+static void set_state(int state) {
+    pthread_mutex_lock(&lock);
+    if (shared.state != state) printf("dongle: %s\n", state == 1 ? radio.name : state == 2 ? "can't tune there" : state ? "can't open it" : "none");
+    shared.state = state;
+    pthread_mutex_unlock(&lock);
+}
+
+static void *radio_thread(void *ctx) {
+    (void)ctx;
+    while (!quitting) {
+        pthread_mutex_lock(&radio_lock);
+        int open = dongle_open(&radio, file);
+        radio_up = open == 1;
+        pthread_mutex_unlock(&radio_lock);
+        set_state(open);
+        if (open == 1) {
+            dongle_read(&radio, radio_got, NULL);
+            pthread_mutex_lock(&radio_lock);
+            radio_up = 0;
+            dongle_close(&radio);
+            pthread_mutex_unlock(&radio_lock);
+            if (!quitting) set_state(0);
+        }
+        for (int i = 0; i < RETRY_MS / 50 && !quitting; i++) usleep(50000);
+    }
+    return NULL;
+}
+
+// ---- the samples
+
+static spectrum spec;
+
+// Gives the dongle what it does not have yet. Returns 1 when the samples from now on are of something else.
+static int radio_set(const settings *w, int new_dongle) {
+    uint32_t rate = 960000, centre = receiver_centre((uint32_t)w->hz, radio.rate == rate ? radio.centre : 0);
+    if (new_dongle || w->ppm != radio.ppm) dongle_ppm(&radio, w->ppm);
+    static int gain;
+    if (new_dongle || w->gain != gain) dongle_gain(&radio, gain = w->gain);
+    if (!new_dongle && centre == radio.centre && rate == radio.rate) return 0;
+    uint32_t had = radio.centre, had_rate = radio.rate;
+    int ok = dongle_tune(&radio, centre, rate);
+    set_state(ok ? 1 : 2);
+    return new_dongle || radio.centre != had || radio.rate != had_rate;
+}
+
+static void *signal_thread(void *ctx) {
+    (void)ctx;
+    static float row[BINS];
+    settings want;
+    int was_up = 0, samples = 0;
+    unsigned told = 0;
+    memset(&want, 0, sizeof want);
+    while (!quitting) {
+        pthread_mutex_lock(&lock);
+        settings now = shared.want;
+        pthread_mutex_unlock(&lock);
+
+        pthread_mutex_lock(&radio_lock);
+        int up = radio_up, changed = 0;
+        if (up && (!was_up || memcmp(&now, &want, sizeof want))) {
+            want = now;
+            changed = radio_set(&want, !was_up);
+        }
+        was_up = up;
+        uint32_t centre = radio.centre, rate = radio.rate;
+        int direct = radio.direct;
+        pthread_mutex_unlock(&radio_lock);
+
+        if (changed) {
+            ring_out = ring_in; // what is left is from before
+            memset(&spec, 0, sizeof spec);
+            samples = 0;
+            pthread_mutex_lock(&lock);
+            shared.centre = centre, shared.rate = rate, shared.direct = direct;
+            shared.rows_n = 0;
+            shared.tuned++;
+            pthread_mutex_unlock(&lock);
+        }
+        if (lost != told) printf("lost %u bytes of samples\n", lost - told), told = lost;
+
+        unsigned out = ring_out, have = ring_in - out, at = out % RING;
+        if (!up || !rate || have < 2) {
+            usleep(5000);
+            continue;
+        }
+        unsigned per_row = rate / ROWS_PER_S, most = 2 * (per_row - (unsigned)samples);
+        if (have > most) have = most;
+        if (have > RING - at) have = RING - at;
+        if (have > 1 << 16) have = 1 << 16;
+        have &= ~1u;
+        spectrum_add(&spec, ring + at, (int)have);
+        ring_out = out + have;
+        samples += (int)have / 2;
+        if (samples < (int)per_row) continue;
+        samples = 0;
+        spectrum_take(&spec, row);
+        pthread_mutex_lock(&lock);
+        if (shared.rows_n == COUNT(shared.rows)) // nobody draws
+            memmove(shared.rows, shared.rows + 1, sizeof shared.rows - sizeof *shared.rows), shared.rows_n--;
+        memcpy(shared.rows[shared.rows_n++], row, sizeof row);
+        pthread_mutex_unlock(&lock);
+    }
+    return NULL;
+}
+
+// ---- the waterfall
+
+static struct {
+    SDL_Texture *t;
+    int h, next;          // its height, and the line the next row goes to
+    float db[BINS];       // the newest row, a little smoothed
+    float floor;          // the noise in it
+    uint32_t centre, rate;
+    int tuned, up, direct, state;
+} fall;
+
+static void fall_clear(void) {
+    static Uint32 blank[BINS * 768];
+    for (int i = 0; i < BINS * fall.h; i++) blank[i] = 0xff000000 | BACK;
+    SDL_UpdateTexture(fall.t, NULL, blank, BINS * 4);
+    fall.next = fall.floor = 0;
+}
+
+static void fall_open(void) {
+    fall.h = 768;
+    fall.t = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, BINS, fall.h);
+    fall_clear();
+}
+
+static int by_size(const void *a, const void *b) { return (*(const float *)a > *(const float *)b) - (*(const float *)a < *(const float *)b); }
+
+// The gray of a signal `over` dB above the noise. Only 40 dB of them fit, and that is enough to tell signals apart.
+static Uint32 shade(float over) {
+    float part = over / 40;
+    int v = (BACK & 255) + (int)((255 - (BACK & 255)) * (part < 0 ? 0 : part > 1 ? 1 : part));
+    return 0xff000000 | (Uint32)(v << 16 | v << 8 | v);
+}
+
+// Takes the new rows. Returns 1 when there is something new to draw.
+static int fall_take(void) {
+    static float rows[COUNT(shared.rows)][BINS], sorted[BINS];
+    Uint32 line[BINS];
+    pthread_mutex_lock(&lock);
+    int n = shared.rows_n, changed = fall.state != shared.state || fall.direct != shared.direct, moved = fall.tuned != shared.tuned;
+    memcpy(rows, shared.rows, sizeof *rows * (size_t)n);
+    shared.rows_n = 0;
+    fall.centre = shared.centre, fall.rate = shared.rate, fall.tuned = shared.tuned;
+    fall.state = shared.state, fall.direct = shared.direct;
+    pthread_mutex_unlock(&lock);
+    if (moved) fall_clear();
+    for (int r = 0; r < n; r++) {
+        memcpy(sorted, rows[r], sizeof sorted);
+        qsort(sorted, BINS, sizeof *sorted, by_size);
+        float noise = sorted[BINS * 4 / 10]; // most of the width is noise, most of the time
+        for (int i = 0; i < BINS; i++) fall.db[i] = fall.floor ? fall.db[i] + (rows[r][i] - fall.db[i]) * 0.4f : rows[r][i];
+        fall.floor = fall.floor ? fall.floor + (noise - fall.floor) * 0.1f : noise;
+        for (int i = 0; i < BINS; i++) line[i] = shade(rows[r][i] - fall.floor - 3);
+        SDL_Rect at = {0, fall.next, BINS, 1};
+        SDL_UpdateTexture(fall.t, &at, line, sizeof line);
+        fall.next = (fall.next + 1) % fall.h;
+    }
+    return n || changed || moved;
+}
+
+// The newest rows, newest on top. The texture is a ring that is drawn upside down, in two parts.
+static void fall_draw(int top, int h) {
+    h *= 2;
+    int first = fall.next < h ? fall.next : h; // rows up to fall.next, then those from the end
+    SDL_Rect from = {0, fall.next - first, BINS, first}, to = {0, top * 2, 1024, first};
+    if (first) SDL_RenderCopyEx(ren, fall.t, &from, &to, 0, NULL, SDL_FLIP_VERTICAL);
+    if (first == h) return;
+    SDL_Rect from2 = {0, fall.h - (h - first), BINS, h - first}, to2 = {0, top * 2 + first, 1024, h - first};
+    SDL_RenderCopyEx(ren, fall.t, &from2, &to2, 0, NULL, SDL_FLIP_VERTICAL);
+}
+
+static int x_of(double hz) { return fall.rate ? (int)((hz - fall.centre) / fall.rate * 1024 + 512) : -1; }
+
+// ---- the receiver
+
+static TTF_Font *huge;
+static char problem[80]; // shown in place of the buttons until the next press
+static d9 typed;
+static const char *const MODE[MODES] = {"broadcast FM", "narrow FM", "AM", "upper sideband", "lower sideband", "pagers"};
+static const int WIDTH[MODES][2] = {{-100000, 100000}, {-8000, 8000}, {-5000, 5000}, {300, 2700}, {-2700, -300}, {-8000, 8000}};
+
+static void hz_text(char *out, size_t size, int hz) {
+    if (hz >= 1000000) snprintf(out, size, "%g MHz", hz / 1e6);
+    else if (hz >= 1000) snprintf(out, size, "%g kHz", hz / 1e3);
+    else snprintf(out, size, "%d Hz", hz);
+}
+
+static void buttons(const char *what) { text(small, *problem ? WHITE : GREY, 0, 16, 364, *problem ? problem : what); }
+
+// What to do about a dongle that is not there, in the middle of `top` to `bottom`. Returns 0 when all is well.
+static int missing(int top, int bottom) {
+    static const char *const SAY[] = {"Can't open the dongle. Unplug it and plug it in again",
+                                      "Plug the dongle into the free USB port", NULL, "The dongle can't tune there"};
+    const char *say = SAY[fall.state + 1];
+    if (say) text(small, WHITE, 1, 256, (top + bottom) / 2, say);
+    return !!say;
+}
+
+static void draw_spectrum(int top, int h) {
+    SDL_Point line[BINS];
+    char edge[24];
+    int from = x_of(set.hz + WIDTH[set.mode][0]), to = x_of(set.hz + WIDTH[set.mode][1]);
+    SDL_Rect band = {from, top * 2, to - from < 2 ? 2 : to - from, h * 2};
+    SDL_SetRenderDrawColor(ren, KEY >> 16, KEY >> 8 & 255, KEY & 255, 255);
+    SDL_RenderFillRect(ren, &band); // what is heard
+    for (int i = 0; i < BINS; i++) {
+        float part = (fall.db[i] - fall.floor + 6) / 60;
+        line[i] = (SDL_Point){i, (int)((float)(top + h) * 2 - 2 - (part < 0 ? 0 : part > 1 ? 1 : part) * (float)(h * 2 - 30))};
+    }
+    SDL_SetRenderDrawColor(ren, GREY.r, GREY.g, GREY.b, 255);
+    SDL_RenderDrawLines(ren, line, BINS);
+    snprintf(edge, sizeof edge, "%.2f", (fall.centre - fall.rate / 2) / 1e6);
+    text(small, GREY, 0, 16, top, edge);
+    snprintf(edge, sizeof edge, "%.2f", (fall.centre + fall.rate / 2) / 1e6);
+    text_right(small, GREY, 496, top, edge);
+}
+
+static void draw_receiver(void) {
+    char line[40], step[20];
+    snprintf(line, sizeof line, STEPS[set.step] < 1000 || set.hz % 1000 ? "%.5f MHz" : "%.3f MHz", set.hz / 1e6);
+    text(huge, WHITE, 0, 16, 4, line);
+    text_right(big, WHITE, 496, 8, MODE[set.mode]);
+    hz_text(step, sizeof step, STEPS[set.step]);
+    snprintf(line, sizeof line, "step %s", step);
+    text_right(small, GREY, 496, 28, line);
+    if (!missing(52, 356)) {
+        draw_spectrum(52, 100);
+        fall_draw(156, 200);
+        int x = x_of(set.hz);
+        SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
+        SDL_RenderDrawLine(ren, x, 152 * 2, x, 156 * 2 - 1); // the tuned frequency, between the two pictures
+        SDL_RenderDrawLine(ren, x + 1, 152 * 2, x + 1, 156 * 2 - 1);
+    }
+    buttons("A: type  X: mode  Start: options  Menu: quit");
+}
+
+static void draw_type(void) {
+    text(big, WHITE, 0, 16, 10, "Frequency in MHz");
+    text_right(small, GREY, 496, 12, "Start: tune  Menu: back");
+    text_box(&typed, 40, 1);
+    text(small, *problem ? WHITE : GREY, 0, 16, 78, *problem ? problem : "The point is on key 1, and R1 types the digit of a key");
+    keypad(&typed, 106, 44);
+}
+
+// ---- the options
+
+enum { O_GAIN, O_SQUELCH, O_OVER, O_RATE, O_PPM, OPTIONS_N };
+static int option;
+
+static void draw_options(void) {
+    static const char *const NAME[OPTIONS_N] = {"Gain", "Squelch", "Burst threshold", "433 MHz sample rate", "Frequency correction"};
+    static const char *const HELP[OPTIONS_N] = {
+        "Lower it when strong stations show up where they are not", "Mutes everything weaker, so there is no hiss between calls",
+        "Raise it when the list fills with noise", "960 shows more of the band and needs more battery",
+        "Tune to a station you know and change it until the mark is on it"};
+    char value[OPTIONS_N][48];
+    int quiet_gain = fall.state > 0 && fall.direct;
+    snprintf(value[O_GAIN], 48, quiet_gain ? "not used below 24 MHz on this dongle" : set.gain < 0 ? "automatic" : "%.1f dB", set.gain / 10.0);
+    snprintf(value[O_SQUELCH], 48, set.squelch ? "%d dB" : "off", set.squelch);
+    snprintf(value[O_OVER], 48, "%d dB over the noise", set.over);
+    snprintf(value[O_RATE], 48, "%d kS/s", set.rate433 / 1000);
+    snprintf(value[O_PPM], 48, set.ppm ? "%+d ppm" : "0 ppm", set.ppm);
+    text(big, WHITE, 0, 16, 10, "Options");
+    for (int i = 0; i < OPTIONS_N; i++) {
+        int y = 36 + 27 * i;
+        box(16, y, 480, 25, i == option ? PICKED : PANEL);
+        text(big, WHITE, 0, 24, y + 2, NAME[i]);
+        text_right(strlen(value[i]) > 22 ? small : big, i == option ? WHITE : GREY, 488, strlen(value[i]) > 22 ? y + 5 : y + 2, value[i]);
+    }
+    text(small, GREY, 0, 16, 36 + 27 * OPTIONS_N + 6, HELP[option]);
+    buttons("Left, Right: change  B: back  Menu: quit");
+}
+
+static int within(int v, int low, int high) { return v < low ? low : v > high ? high : v; }
+
+static void change_option(int by) {
+    static const int GAIN[] = {-1, 0, 9, 14, 27, 37, 77, 87, 125, 144, 157, 166, 197, 207, 229, 254, 280, 297, 328, 338,
+                               364, 372, 386, 402, 421, 434, 439, 445, 480, 496}; // what the tuners of both dongles have
+    int at = 0;
+    switch (option) {
+    case O_GAIN:
+        while (at < COUNT(GAIN) - 1 && GAIN[at] < set.gain) at++;
+        set.gain = GAIN[within(at + by, 0, COUNT(GAIN) - 1)];
+        break;
+    case O_SQUELCH: set.squelch = !set.squelch ? (by > 0 ? -90 : -2) : within(set.squelch + 2 * by, -92, 0) % 92; break;
+    case O_OVER: set.over = within(set.over + by, 4, 30); break;
+    case O_RATE: set.rate433 = by > 0 ? 960000 : 250000; break;
+    case O_PPM: set.ppm = within(set.ppm + by, -200, 200); break;
+    }
+}
+
+// ---- the main thread
+
+static void draw(void) {
+    box(0, 0, 512, 384, BACK);
+    if (view == TYPE) draw_type();
+    else if (view == OPTIONS) draw_options();
+    else draw_receiver();
+}
+
+// What a press does. `x` and `y` are the D-pad, repeated while it is held.
+static void press(unsigned pressed, int x, int y) {
+    static int from; // the view under the options
+    if (view == OPTIONS) {
+        option = within(option + y, 0, OPTIONS_N - 1);
+        if (x) change_option(x);
+        if (pressed & (D9_B | D9_ST)) view = from;
+        return;
+    }
+    if (view == TYPE) return;
+    if (pressed & D9_ST) from = view, view = OPTIONS;
+    set.step = within(set.step - y, 0, COUNT(STEPS) - 1);
+    if (x) set.hz = within(set.hz + x * STEPS[set.step], LOWEST, HIGHEST);
+    if (pressed & D9_X) set.mode = (set.mode + 1) % MODES;
+    if (pressed & D9_A) {
+        int multi = typed.multi;
+        d9_init(&typed);
+        typed.multi = multi;
+        typed.held = ~0u; // this press does not type
+        view = TYPE;
+    }
+}
+
+static void tell_threads(void) {
+    pthread_mutex_lock(&lock);
+    shared.want = set;
+    pthread_mutex_unlock(&lock);
+}
+
+int main(int argc, char **argv) {
+    const char *dir = argc > 1 ? argv[1] : "Radio";
+    char recording[4096];
+    if (argc > 2) file = realpath(argv[2], recording);
+    if (argc > 2 && !file) return printf("%s: %s\n", argv[2], strerror(errno)), 1;
+    if (!screen_open("Radio")) return 1;
+    if (!(huge = TTF_OpenFont("font.ttf", 64))) return fail("font.ttf"), 1;
+    mkdir(dir, 0777);
+    if (chdir(dir)) return printf("%s: %s\n", dir, strerror(errno)), 1;
+    signal(SIGPIPE, SIG_IGN);
+    settings_load(&set, "settings.txt");
+    settings saved = set;
+    tell_threads();
+    fall_open();
+    d9_init(&typed);
+    typed.multi = 1;
+
+    pthread_t reads, works;
+    pthread_create(&reads, NULL, radio_thread, NULL);
+    pthread_create(&works, NULL, signal_thread, NULL);
+
+    static d9 drawn;
+    int redraw = 1, go = GO_ON;
+    unsigned held = 0, before = ~0u; // buttons still down from launching the app are not presses
+    unsigned moved = 0, wait = 0, changed = 0;
+    while (go != QUIT) {
+        start_tapped = 0;
+        go = read_buttons(&held, view == TYPE ? &typed : NULL);
+        unsigned now = SDL_GetTicks(), pressed = held & ~before, pad = D9_U | D9_D | D9_L | D9_R;
+        before = held;
+        if ((pressed || go) && *problem) *problem = 0, redraw = 1;
+        int again = held & pad && (pressed & pad || now - moved >= wait);
+        if (again) wait = pressed & pad ? D9_HOLD_MS : view == RECEIVER && held & (D9_L | D9_R) ? D9_REPEAT_MS : 3 * D9_REPEAT_MS, moved = now;
+        if (view == TYPE) {
+            d9_step(&typed, held, now);
+            uint32_t hz;
+            if (start_tapped && parse_mhz(typed.text, &hz)) set.hz = (int)hz, view = RECEIVER, redraw = 1;
+            else if (start_tapped) snprintf(problem, sizeof problem, "Type a number from 0.5 to 1766"), redraw = 1;
+            if (go == MENU) go = GO_ON, view = RECEIVER, redraw = 1;
+        } else if (pressed || again) {
+            press(pressed, again ? !!(held & D9_R) - !!(held & D9_L) : 0, again ? !!(held & D9_D) - !!(held & D9_U) : 0);
+            redraw = 1;
+        }
+        if (go == MENU) go = QUIT;
+
+        if (memcmp(&set, &shared.want, sizeof set)) tell_threads(), changed = now | 1;
+        if (changed && (now - changed > 1000 || go == QUIT)) { // not on every step while tuning
+            if (memcmp(&set, &saved, sizeof set) && !settings_save(&set, "settings.txt")) printf("settings.txt: %s\n", strerror(errno));
+            saved = set;
+            changed = 0;
+        }
+        redraw |= fall_take() && view != TYPE;
+        if (redraw || (view == TYPE && memcmp(&typed, &drawn, sizeof typed))) {
+            draw();
+            SDL_RenderPresent(ren);
+            memcpy(&drawn, &typed, sizeof typed);
+            redraw = 0;
+        }
+        SDL_Delay(16);
+    }
+    quitting = 1;
+    pthread_mutex_lock(&radio_lock);
+    if (radio_up) dongle_stop(&radio);
+    pthread_mutex_unlock(&radio_lock);
+    pthread_join(reads, NULL);
+    pthread_join(works, NULL);
+    printf("quit\n");
+    SDL_Quit();
+    return 0;
+}

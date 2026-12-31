@@ -54,12 +54,6 @@ static int list_chats(int **order, int *row) {
     return n;
 }
 
-static void text_right(TTF_Font *f, SDL_Color c, int right, int y, const char *str) {
-    int w = 0;
-    TTF_SizeUTF8(f, str, &w, NULL);
-    text(f, c, 0, right - w / 2, y, str);
-}
-
 static void draw_list(void) {
     char line[CHAT_LINE];
     int *order, row, n = list_chats(&order, &row);

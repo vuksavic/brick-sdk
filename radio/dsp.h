@@ -201,3 +201,14 @@ static int finder_add(finder *f, const uint8_t *data, int n, burst *out, int max
     }
     return found;
 }
+
+// ---- the receiver
+
+enum { WFM, NFM, AM, USB, LSB, PAGER, MODES };
+
+// Where to tune the dongle to hear `hz`: off to the side, away from the false signal at its centre. It stays where it
+// is while that is good enough, so small steps only move the mark on the waterfall.
+static uint32_t receiver_centre(uint32_t hz, uint32_t centre) {
+    int64_t below = (int64_t)centre - hz;
+    return below >= 120000 && below <= 380000 ? centre : hz + 240000;
+}

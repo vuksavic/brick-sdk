@@ -36,6 +36,12 @@ static void text(TTF_Font *f, SDL_Color c, int centred, int x, int y, const char
     SDL_FreeSurface(s);
 }
 
+static void text_right(TTF_Font *f, SDL_Color c, int right, int y, const char *str) {
+    int w = 0;
+    TTF_SizeUTF8(f, str, &w, NULL);
+    text(f, c, 0, right - w / 2, y, str);
+}
+
 // One character as shown on a button.
 static const char *glyph(char c, int upper) {
     static char out[2];
