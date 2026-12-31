@@ -102,7 +102,8 @@ What the app says when something is missing or fails:
 - **Bursts.** Power in 1 ms blocks against a slow noise-floor estimate. A burst starts 10 dB over the
   floor and ends after 100 ms of quiet, so the repeats of one button press count as one. Its frequency
   comes from the FFT peak.
-- **Decoding.** `rtl_433 -r cu8:433.92M:250k:- -F json -M level`. Its times count from the first sample it
+- **Decoding.** `rtl_433 -r cu8:433.92M:250k:- -F json -M level -Y autolevel`. Without the last part it leaves out
+  everything below -12 dB. Its times count from the first sample it
   was given, so a decode belongs to the burst that contains its time. A burst is listed as unknown after
   1 s with no decode, because `rtl_433` reads 0.52 s of samples at a time at 250 kS/s.
 - **Rows.** Decodes group by model, id and channel. Unknown bursts group when they are within 25 kHz and

@@ -1,9 +1,11 @@
 // Checks the radio code on this machine, without a dongle: make test
+#define _GNU_SOURCE
 #include <assert.h>
 #include <sys/stat.h>
 #include "dongle.h"
 #include "dsp.h"
 #include "settings.h"
+#include "decode.h"
 
 // ---- a stand-in for the driver, which notes what it is told
 
@@ -313,6 +315,144 @@ static void kept(void) {
     close(fd);
 }
 
+// ---- what the decoders print
+
+static field f[24];
+
+static const char *get(const char *key, int n) {
+    for (int i = 0; i < n; i++)
+        if (!strcmp(f[i].key, key)) return f[i].val;
+    return "missing";
+}
+
+static void json(void) {
+    // printed by the real program
+    const char *line = "{\"time\" : \"@1.000000s\", \"model\" : \"probe\", \"count\" : 1, \"rows\" : [{\"len\" : 24, "
+                       "\"data\" : \"b2f0aa\"}], \"freq\" : 433.955}";
+    char cut[200];
+    int n = json_fields(line, f, 24);
+    assert(n == 5 && !strcmp(get("time", n), "@1.000000s") && !strcmp(get("model", n), "probe"));
+    assert(!strcmp(get("count", n), "1") && !strcmp(get("freq", n), "433.955"));
+    assert(!strcmp(get("rows", n), "[{\"len\" : 24, \"data\" : \"b2f0aa\"}]"));
+    for (size_t i = 0; i < strlen(line); i++) { // cut anywhere it is broken, and reads nothing past its end
+        memcpy(cut, line, i);
+        cut[i] = 0;
+        char *exact = strdup(cut);
+        assert(!json_fields(exact, f, 24));
+        free(exact);
+    }
+    n = json_fields("{\"a\":\"q\\\"b\\\\ 5\\u00b0\\n\",\"b\":\"]}\",\"c\":{\"d\":\"}\"},\"e\":-1.5e3,\"g\":null}", f, 24);
+    assert(n == 5 && !strcmp(get("a", n), "q\"b\\ 5° ") && !strcmp(get("b", n), "]}") && !strcmp(get("c", n), "{\"d\":\"}\"}"));
+    assert(!strcmp(get("e", n), "-1.5e3") && !strcmp(get("g", n), "null"));
+    assert(json_fields("{}", f, 24) == 0 && json_fields("", f, 24) == 0 && json_fields("rtl_433 version 1", f, 24) == 0);
+    assert(json_fields("{\"a\":1,\"b\":2,\"c\":3}", f, 2) == 2);
+    char lengthy[400] = "{\"k\":\"";
+    memset(lengthy + 6, 'x', 300);
+    strcpy(lengthy + 306, "\"}");
+    assert(json_fields(lengthy, f, 24) == 1 && strlen(f[0].val) == sizeof f[0].val - 1);
+}
+
+static void decoded(const char *line, double started) { rows_decode(f, json_fields(line, f, 24), started); }
+
+static void list(void) {
+#define TOWER "\"model\":\"Acurite-Tower\",\"id\":1234,\"channel\":\"A\",\"temperature_C\":21.4,\"humidity\":48,\"freq\":433.955,\"rssi\":-3.1"
+    const uint32_t MHZ = 433920000;
+    char say[40];
+    burst b = {.at = 1001, .ms = 48, .db = -8, .offset = 30000, .n = 1, .us = {500}};
+    rows_n = 0;
+    rows_burst(&b, MHZ);
+    decoded("{\"time\":\"@1.000000s\"," TOWER "}", 1000);
+    assert(rows_n == 1 && rows[0].known && rows[0].count == 1 && rows[0].hz == 433950000); // ours, not the decoder's
+    assert(!strcmp(rows[0].name, "Acurite-Tower 1234") && rows[0].at == 1001 && rows[0].db == -8);
+    row_text(&rows[0], say, sizeof say);
+    assert(!strcmp(say, "21.4 °C  48%"));
+    rows_tick(1010);
+    assert(rows_n == 1);
+
+    decoded("{\"time\":\"@1.150000s\"," TOWER "}", 1000); // a repeat of the same message
+    assert(rows[0].count == 1);
+    decoded("{\"time\":\"@16.000000s\"," TOWER "}", 1000); // the burst is reported after it
+    assert(rows_n == 1 && rows[0].count == 2);
+    b.at = 1016.001, b.offset = 31000;
+    rows_burst(&b, MHZ);
+    rows_tick(1020);
+    assert(rows_n == 1 && rows[0].hz == 433951000);
+
+    b = (burst){.at = 1030, .ms = 48, .db = -15, .offset = -40000}; // nobody decodes this one
+    rows_burst(&b, MHZ);
+    rows_tick(1030.9);
+    assert(rows_n == 1);
+    rows_tick(1031.1);
+    assert(rows_n == 2 && !rows[0].known && rows[0].count == 1 && !strcmp(rows[0].name, "unknown 433.88 MHz"));
+    row_text(&rows[0], say, sizeof say);
+    assert(!strcmp(say, "48 ms"));
+    unsigned key = rows[0].key;
+    static const struct { int hz; float ms; int rows; } NEXT[] = {{-20000, 48, 2}, {-20000, 53, 2}, {10000, 53, 3}, {-20000, 70, 4}};
+    for (int i = 0; i < 4; i++) {
+        b.at += 10, b.offset = NEXT[i].hz, b.ms = NEXT[i].ms;
+        rows_burst(&b, MHZ);
+        rows_tick(b.at + 5);
+        assert(rows_n == NEXT[i].rows);
+    }
+    assert(rows[2].key == key && rows[2].count == 3 && rows[3].known); // newest on top
+
+    // a decode that comes after its burst was listed as unknown takes it from there
+    decoded("{\"time\":\"@70.000000s\",\"model\":\"Late\",\"freq\":433.9}", 1000);
+    assert(rows_n == 4 && !strcmp(rows[0].name, "Late") && rows[0].hz == 433900000 && rows[1].hz == 433930000);
+    // and one without a burst is listed with the decoder's frequency
+    decoded("{\"time\":\"@90.000000s\",\"model\":\"Weak\",\"channel\":3,\"freq1\":433.91,\"rssi\":-31.5,\"button\":\"up\"}", 1000);
+    assert(rows_n == 5 && !strcmp(rows[0].name, "Weak 3") && rows[0].hz == 433910000 && rows[0].db == -31.5f);
+    row_text(&rows[0], say, sizeof say);
+    assert(!strcmp(say, "button up"));
+    decoded("{\"time\":\"@91.0s\"}", 1000); // no model: not a device
+    assert(rows_n == 5);
+
+    for (int i = 0; i < 300; i++) { // a noisy place: the oldest go
+        b.at += 10, b.offset = i * 30000, b.ms = 5;
+        rows_burst(&b, MHZ);
+        rows_tick(b.at + 5);
+    }
+    assert(rows_n == ROWS_MAX && rows[0].hz == MHZ + 299 * 30000);
+}
+
+static void children(void) {
+    static uint8_t much[1 << 20];
+    char line[200];
+    static child c;
+    char *cat[] = {"cat", NULL}, *sleeper[] = {"sleep", "9", NULL}, *gone[] = {"false", NULL}, *none[] = {"/nowhere", NULL};
+    assert(child_start(&c, cat));
+    assert(child_feed(&c, "one\ntw", 6, 0) && child_feed(&c, "o\n", 2, 0));
+    int got = 0;
+    for (int i = 0; i < 200 && got < 2; i++, usleep(5000))
+        while (child_line(&c, line, sizeof line)) assert(!strcmp(line, got++ ? "two" : "one"));
+    assert(got == 2);
+    // more than the pipe takes at once arrives whole and in order
+    size_t sent = 0, back = 0;
+    for (int i = 0; i < 100000; i++) much[i] = (uint8_t)(i % 50 == 49 ? '\n' : 'a' + i / 50 % 26);
+    for (int i = 0; i < 2000 && back < 2000 * 10; i++) {
+        if (sent < 10) assert(child_feed(&c, much, 100000, 0)), sent++;
+        else child_feed(&c, "", 0, 0), usleep(1000);
+        while (child_line(&c, line, sizeof line)) assert(strlen(line) == 49 && line[0] == 'a' + (int)(back++ % 2000 % 26));
+    }
+    assert(back == 2000 * 10);
+    child_stop(&c);
+    assert(!c.pid);
+
+    assert(child_start(&c, sleeper)); // never reads
+    assert(child_feed(&c, much, sizeof much, 1000) && child_feed(&c, much, 2, 2900) && !child_feed(&c, much, 2, 3100));
+    child_stop(&c);
+    assert(child_start(&c, sleeper)); // a quiet child with nothing to read is fine
+    assert(child_feed(&c, "", 0, 1000) && child_feed(&c, "", 0, 9000));
+    child_stop(&c);
+    char **dead[] = {gone, none};
+    for (int i = 0; i < 2; i++) {
+        assert(child_start(&c, dead[i]));
+        usleep(100000);
+        assert(!child_feed(&c, much, 2, 0)); // and no SIGPIPE
+        child_stop(&c);
+    }
+}
+
 int main(void) {
     v3("RTLSDRBlog", "Blog V3");
     v3("Realtek", "RTL2838UHIDIR"); // what older ones say
@@ -324,6 +464,9 @@ int main(void) {
     bursts(960000);
     tuning();
     kept();
+    json();
+    list();
+    children();
     printf("radio ok\n");
     return 0;
 }

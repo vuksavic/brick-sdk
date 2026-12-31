@@ -1,6 +1,10 @@
 // A radio for the TrimUI Brick: an RTL-SDR dongle on the USB port, seen and heard. Typing is D9 (../d9).
-// dongle.h talks to the dongle, dsp.h makes sense of its samples, settings.h remembers. Three threads: one reads the
+// dongle.h talks to the dongle, dsp.h makes sense of its samples, decode.h runs rtl_433 and
+// keeps the list, settings.h remembers. Three threads: one reads the
 // dongle, one works on the samples and is the only one that tunes, and the main one draws.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE // pipe2
+#endif
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -8,6 +12,7 @@
 #include "dongle.h"
 #include "dsp.h"
 #include "settings.h"
+#include "decode.h"
 #define D9_MAX 20
 #include "../d9/sdl/screen.h"
 
@@ -15,14 +20,19 @@
 #define RETRY_MS 1000    // look for a dongle this often
 #define RING (1u << 23)  // bytes, 4 s at 960 kS/s
 
-static enum { RECEIVER, TYPE, OPTIONS } view = RECEIVER;
+#define CENTRE_433 433920000
+
+static enum { LIST, DETAILS, RECEIVER, TYPE, OPTIONS } view = LIST;
 static settings set = DEFAULTS;
 
 // ---- between the threads
 
-static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER; // for what is in `shared`
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER; // for `shared`, and for `rows` in decode.h
 static struct {
     settings want;            // what the main thread asks for
+    int want_433;             // the 433 view and not the receiver
+    int restarted;            // the decoder was, and the main thread has not said so yet
+    double clock;             // time of the newest sample, in seconds since 1970
     int state;                // of the dongle: 0 none, -1 can't be opened, 1 works, 2 works but can't tune there
     int direct;               // its tuner is not in use
     uint32_t centre, rate;    // what the rows show
@@ -85,10 +95,64 @@ static void *radio_thread(void *ctx) {
 // ---- the samples
 
 static spectrum spec;
+static finder bursts;
+static child rtl_433;
+static double started;     // time of the first sample since tuning, by the clock on the wall
+static long long since;    // samples since then
+static double fed_from;    // time of the first sample rtl_433 got
+
+static double wall(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_REALTIME, &t);
+    return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
+}
+
+static unsigned ticks(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (unsigned)(t.tv_sec * 1000 + t.tv_nsec / 1000000);
+}
+
+// autolevel: by itself rtl_433 leaves out everything below -12 dB, also what is well over the noise.
+static void start_433(uint32_t centre, uint32_t rate, double from) {
+    char input[48];
+    snprintf(input, sizeof input, "cu8:%.3fM:%uk:-", centre / 1e6, rate / 1000);
+    child_stop(&rtl_433);
+    fed_from = from;
+    if (!child_start(&rtl_433, (char *[]){"rtl_433", "-r", input, "-F", "json", "-M", "level", "-Y", "autolevel", NULL})) printf("rtl_433: %s\n", strerror(errno));
+}
+
+// The 433 view's share of the work: who is sending in these samples.
+static void work_433(const uint8_t *iq, int n, uint32_t centre, uint32_t rate) {
+    static unsigned failed; // when the decoder was last started again
+    static char line[4096];
+    field f[24];
+    burst b[8];
+    double now = started + (double)since / rate;
+    if (!child_feed(&rtl_433, iq, n, ticks()) && ticks() - failed > 1000) { // not in a hurry, in case it is missing
+        failed = ticks();
+        printf("rtl_433 stopped or fell behind, starting it again\n");
+        start_433(centre, rate, now);
+        pthread_mutex_lock(&lock);
+        shared.restarted = 1;
+        pthread_mutex_unlock(&lock);
+    }
+    int found = finder_add(&bursts, iq, n, b, COUNT(b));
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < found; i++) {
+        b[i].at += started;
+        rows_burst(&b[i], centre);
+    }
+    while (child_line(&rtl_433, line, sizeof line)) rows_decode(f, json_fields(line, f, COUNT(f)), fed_from);
+    rows_tick(now);
+    shared.clock = now;
+    pthread_mutex_unlock(&lock);
+}
 
 // Gives the dongle what it does not have yet. Returns 1 when the samples from now on are of something else.
-static int radio_set(const settings *w, int new_dongle) {
-    uint32_t rate = 960000, centre = receiver_centre((uint32_t)w->hz, radio.rate == rate ? radio.centre : 0);
+static int radio_set(const settings *w, int want_433, int new_dongle) {
+    uint32_t rate = want_433 ? (uint32_t)w->rate433 : 960000, centre = CENTRE_433;
+    if (!want_433) centre = receiver_centre((uint32_t)w->hz, radio.rate == rate ? radio.centre : 0);
     if (new_dongle || w->ppm != radio.ppm) dongle_ppm(&radio, w->ppm);
     static int gain;
     if (new_dongle || w->gain != gain) dongle_gain(&radio, gain = w->gain);
@@ -103,19 +167,21 @@ static void *signal_thread(void *ctx) {
     (void)ctx;
     static float row[BINS];
     settings want;
-    int was_up = 0, samples = 0;
+    int was_up = 0, samples = 0, was_433 = -1;
     unsigned told = 0;
     memset(&want, 0, sizeof want);
     while (!quitting) {
         pthread_mutex_lock(&lock);
         settings now = shared.want;
+        int want_433 = shared.want_433;
         pthread_mutex_unlock(&lock);
 
         pthread_mutex_lock(&radio_lock);
         int up = radio_up, changed = 0;
-        if (up && (!was_up || memcmp(&now, &want, sizeof want))) {
+        if (up && (!was_up || want_433 != was_433 || memcmp(&now, &want, sizeof want))) {
             want = now;
-            changed = radio_set(&want, !was_up);
+            changed = radio_set(&want, want_433, !was_up) || want_433 != was_433;
+            was_433 = want_433;
         }
         was_up = up;
         uint32_t centre = radio.centre, rate = radio.rate;
@@ -126,6 +192,13 @@ static void *signal_thread(void *ctx) {
             ring_out = ring_in; // what is left is from before
             memset(&spec, 0, sizeof spec);
             samples = 0;
+            started = wall();
+            since = 0;
+            child_stop(&rtl_433);
+            if (want_433 && rate) {
+                finder_start(&bursts, rate);
+                start_433(centre, rate, started);
+            }
             pthread_mutex_lock(&lock);
             shared.centre = centre, shared.rate = rate, shared.direct = direct;
             shared.rows_n = 0;
@@ -144,7 +217,10 @@ static void *signal_thread(void *ctx) {
         if (have > RING - at) have = RING - at;
         if (have > 1 << 16) have = 1 << 16;
         have &= ~1u;
+        bursts.over = (float)want.over;
         spectrum_add(&spec, ring + at, (int)have);
+        if (was_433) work_433(ring + at, (int)have, centre, rate);
+        since += have / 2;
         ring_out = out + have;
         samples += (int)have / 2;
         if (samples < (int)per_row) continue;
@@ -156,6 +232,7 @@ static void *signal_thread(void *ctx) {
         memcpy(shared.rows[shared.rows_n++], row, sizeof row);
         pthread_mutex_unlock(&lock);
     }
+    child_stop(&rtl_433);
     return NULL;
 }
 
@@ -291,7 +368,122 @@ static void draw_receiver(void) {
         SDL_RenderDrawLine(ren, x, 152 * 2, x, 156 * 2 - 1); // the tuned frequency, between the two pictures
         SDL_RenderDrawLine(ren, x + 1, 152 * 2, x + 1, 156 * 2 - 1);
     }
-    buttons("A: type  X: mode  Start: options  Menu: quit");
+    buttons("A: type  X: mode  Y: 433 MHz  Start: options  Menu: quit");
+}
+
+// ---- the 433 view
+
+#define LINES 7 // rows on screen
+
+static unsigned picked;     // the key of a row, 0 for whichever is newest
+static row list[ROWS_MAX];  // a copy to draw from
+static int list_n;
+static double list_clock;
+
+static int list_take(void) {
+    pthread_mutex_lock(&lock);
+    memcpy(list, rows, sizeof *rows * (size_t)rows_n);
+    list_n = rows_n;
+    list_clock = shared.clock;
+    pthread_mutex_unlock(&lock);
+    for (int i = 0; i < list_n; i++)
+        if (list[i].key == picked) return i;
+    picked = 0;
+    return 0;
+}
+
+static void clock_text(char *out, size_t size, double at) {
+    time_t t = (time_t)at;
+    strftime(out, size, "%H:%M:%S", localtime(&t));
+}
+
+// A mark over the waterfall, as long as the signal is still in it.
+static void draw_mark(uint32_t hz, int bright, int y) {
+    int x = x_of(hz);
+    if (x < 0 || x > 1022) return;
+    SDL_Rect r = {x, y * 2, 2, 8};
+    SDL_SetRenderDrawColor(ren, bright ? 255 : GREY.r, bright ? 255 : GREY.g, bright ? 255 : GREY.b, 255);
+    SDL_RenderFillRect(ren, &r);
+}
+
+static void draw_list(void) {
+    char line[64];
+    int at = list_take(), top = at - LINES / 2;
+    if (top > list_n - LINES) top = list_n - LINES;
+    if (top < 0) top = 0;
+    text(big, WHITE, 0, 16, 10, "433 MHz");
+    snprintf(line, sizeof line, "%.3f MHz  %u kS/s", fall.centre / 1e6, fall.rate / 1000);
+    if (fall.state > 0) text_right(small, GREY, 496, 12, line);
+    if (!missing(40, 156)) {
+        fall_draw(40, 116);
+        for (int i = list_n - 1; i >= 0; i--)
+            if (list_clock - list[i].at < 116 * 2.0 / ROWS_PER_S) draw_mark(list[i].hz, i == at, 36);
+    }
+    for (int i = top; i < list_n && i < top + LINES; i++) {
+        const row *r = &list[i];
+        int y = 164 + 27 * (i - top);
+        SDL_Color c = i == at ? WHITE : GREY;
+        box(16, y, 480, 25, i == at ? PICKED : PANEL);
+        snprintf(line, sizeof line, strlen(r->name) > 20 ? "%.19s…" : "%s", r->name);
+        text(big, WHITE, 0, 24, y + 2, line);
+        row_text(r, line, 16);
+        text_right(small, c, 328, y + 5, line);
+        snprintf(line, sizeof line, "%.0f dB", (double)r->db);
+        text_right(small, c, 386, y + 5, line);
+        snprintf(line, sizeof line, "x%d", r->count);
+        text_right(small, c, 422, y + 5, line);
+        clock_text(line, sizeof line, r->at);
+        text_right(small, c, 488, y + 5, line);
+    }
+    if (!list_n && fall.state == 1) text(small, GREY, 1, 256, 256, "Listening. Press a remote near the antenna to test");
+    buttons(list_n ? "A: details  X: listen  Y: receiver  Start: options  Menu: quit" : "Y: receiver  Start: options  Menu: quit");
+}
+
+// Everything the decoder said, or the pulses of a burst it could not read.
+static void draw_details(void) {
+    char line[100];
+    int at = list_take();
+    if (!list_n) return;
+    const row *r = &list[at];
+    text(big, WHITE, 0, 16, 10, r->name);
+    clock_text(line, sizeof line, r->at);
+    text_right(small, GREY, 496, 12, line);
+    snprintf(line, sizeof line, "%.3f MHz  %.0f dB  %.1f ms  heard %d time%s", r->hz / 1e6, (double)r->db, (double)r->ms, r->count, r->count == 1 ? "" : "s");
+    text(small, GREY, 0, 16, 32, line);
+    int y = 56;
+    if (r->n) { // the pulses, on and off as they came
+        uint32_t all = 0, from = 0;
+        for (int i = 0; i < r->n; i++) all += r->us[i];
+        box(16, y, 480, 30, PANEL);
+        for (int i = 0; i < r->n; from += r->us[i++]) {
+            SDL_Rect on = {48 + (int)(928.0 * from / all), y * 2 + 14, (int)(928.0 * r->us[i] / all), 32};
+            if (on.w < 1) on.w = 1;
+            SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
+            if (i % 2 == 0) SDL_RenderFillRect(ren, &on);
+        }
+        y += 38;
+    }
+    if (r->known) {
+        int shown = 0;
+        for (int i = 0; i < r->nf; i++) {
+            if (!strcmp(r->f[i].key, "time")) continue; // seconds since the decoder was started
+            int x = shown % 2 ? 268 : 16, line_y = y + 20 * (shown / 2);
+            char value[24];
+            snprintf(value, sizeof value, strlen(r->f[i].val) > 15 ? "%.14s…" : "%s", r->f[i].val);
+            text(small, GREY, 0, x, line_y, r->f[i].key);
+            text_right(small, WHITE, x + 228, line_y, value);
+            shown++;
+        }
+    } else {
+        text(small, GREY, 0, 16, y, "Not a device rtl_433 knows. Its pulses and gaps in µs:");
+        y += 20;
+        for (int i = 0, x = 16; i < r->n; i++, x += 60) {
+            if (x > 440) x = 16, y += 20;
+            snprintf(line, sizeof line, "%u", r->us[i]);
+            text_right(small, i % 2 ? GREY : WHITE, x + 44, y, line);
+        }
+    }
+    buttons("X: listen  B: back  Menu: quit");
 }
 
 static void draw_type(void) {
@@ -355,6 +547,8 @@ static void draw(void) {
     box(0, 0, 512, 384, BACK);
     if (view == TYPE) draw_type();
     else if (view == OPTIONS) draw_options();
+    else if (view == LIST) draw_list();
+    else if (view == DETAILS) draw_details();
     else draw_receiver();
 }
 
@@ -368,6 +562,17 @@ static void press(unsigned pressed, int x, int y) {
         return;
     }
     if (view == TYPE) return;
+    if (view == LIST || view == DETAILS) {
+        int at = list_take(), to = within(at + y, 0, list_n ? list_n - 1 : 0);
+        if (y && list_n) picked = !at && y < 0 ? 0 : list[to].key; // up from the top: the newest again
+        if (view == DETAILS && pressed & D9_B) view = LIST;
+        else if (view == LIST && list_n && pressed & D9_A) view = DETAILS, picked = list[at].key;
+        if (list_n && pressed & D9_X) set.hz = within((int)list[at].hz, LOWEST, HIGHEST), set.mode = AM, view = RECEIVER;
+        if (view == LIST && pressed & D9_Y) view = RECEIVER;
+        if (view == LIST && pressed & D9_ST) from = view, view = OPTIONS;
+        return;
+    }
+    if (pressed & D9_Y) view = LIST;
     if (pressed & D9_ST) from = view, view = OPTIONS;
     set.step = within(set.step - y, 0, COUNT(STEPS) - 1);
     if (x) set.hz = within(set.hz + x * STEPS[set.step], LOWEST, HIGHEST);
@@ -381,9 +586,17 @@ static void press(unsigned pressed, int x, int y) {
     }
 }
 
+static int on_433(void) {
+    static int last = 1; // the options and the keypad keep what was under them
+    if (view == LIST || view == DETAILS) last = 1;
+    if (view == RECEIVER) last = 0;
+    return last;
+}
+
 static void tell_threads(void) {
     pthread_mutex_lock(&lock);
     shared.want = set;
+    shared.want_433 = on_433();
     pthread_mutex_unlock(&lock);
 }
 
@@ -432,13 +645,16 @@ int main(int argc, char **argv) {
         }
         if (go == MENU) go = QUIT;
 
-        if (memcmp(&set, &shared.want, sizeof set)) tell_threads(), changed = now | 1;
+        if (memcmp(&set, &shared.want, sizeof set) || shared.want_433 != on_433()) tell_threads(), changed = now | 1;
         if (changed && (now - changed > 1000 || go == QUIT)) { // not on every step while tuning
             if (memcmp(&set, &saved, sizeof set) && !settings_save(&set, "settings.txt")) printf("settings.txt: %s\n", strerror(errno));
             saved = set;
             changed = 0;
         }
         redraw |= fall_take() && view != TYPE;
+        pthread_mutex_lock(&lock);
+        if (shared.restarted) snprintf(problem, sizeof problem, "Decoder restarted, some signals were missed"), shared.restarted = 0;
+        pthread_mutex_unlock(&lock);
         if (redraw || (view == TYPE && memcmp(&typed, &drawn, sizeof typed))) {
             draw();
             SDL_RenderPresent(ren);
