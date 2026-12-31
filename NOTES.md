@@ -5,7 +5,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
 
 ## Device
 
-- TrimUI Brick, official codename **TG3040** (TrimUI GitHub repos `firmware_brick`, `assets_brick`).
+- TrimUI Brick, official codename TG3040 (TrimUI GitHub repos `firmware_brick`, `assets_brick`).
   Smart Pro is TG5040; same SoC.
 - SoC: Allwinner A133P, 4x Cortex-A53 @ 1.8 GHz, aarch64.
 - GPU: Imagination PowerVR GE8300 @ 660 MHz, closed `pvrsrvkm` driver.
@@ -26,14 +26,14 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
 
 ### Graphics + input under SDL2 (V, hello run 1, log in `hello/logs/run1.txt`)
 
-- `SDL_GetCurrentVideoDriver()` = `mali`; `SDL_CreateRenderer` gives **`opengles2`**
+- `SDL_GetCurrentVideoDriver()` = `mali`; `SDL_CreateRenderer` gives `opengles2`
   (hardware accelerated). Display 0 = 1024x768 @ 60 Hz. Fullscreen window works.
 - TrimUI's SDL build prints debug noise to stdout (`current_mode`, `SDL_UDEV_DEVICEADDED ...`,
   `MALI_CreateWindow:... done.`). Harmless.
 - Gamepad (`TRIMUI Player1`, `/dev/input/event3` + `/dev/input/js0`) shows in SDL as
   `"Xbox 360 Controller"`: 15 buttons, 6 axes, 1 hat. No SDL keyboard events seen.
-- D-pad = **hat 0**, standard SDL bits: 1 up, 2 right, 4 down, 8 left (diagonals OR'd: 3, 6, 9, 12).
-- L2 = **axis 2**, R2 = **axis 5**, digital: -32768 at rest, 32767 pressed.
+- D-pad = hat 0, standard SDL bits: 1 up, 2 right, 4 down, 8 left (diagonals OR'd: 3, 6, 9, 12).
+- L2 = axis 2, R2 = axis 5, digital: -32768 at rest, 32767 pressed.
 - **Decision (2026-11-21): treat the pad as an Xbox 360 controller and use SDL's
   GameController API with SDL's documented (Xbox-positional) names.** Don't use raw indices.
   - Pad identifies as a real X360 pad: GUID `0300a3845e0400008e02000014010000`
@@ -71,7 +71,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
 
 ### Shell access (V)
 
-- Plugging the Brick into USB under NextUI gives a **root ADB shell**, no setup needed:
+- Plugging the Brick into USB under NextUI gives a root ADB shell, no setup needed:
   `/bin/adbd -D` runs from the stock rootfs. USB ID `18d1:d002` (generic Google ADB ID,
   garbled product strings). `adb shell`, `adb push`, `adb pull` all work.
 - Deploy loop: `make pak && adb push Hello.pak /mnt/SDCARD/Tools/tg5040/`.
@@ -81,7 +81,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
   or `adb forward` + a TCP socket. Raw throughput through adb is ~5 MB/s.
 - Device has busybox v1.27.2 (`nc`, `gzip`, `dd`), no `stty`/`lz4`/`zstd`. zlib 1.2.8 in `/usr/lib`.
 
-### Screen mirroring (V, 2026-11-21) — `screen/`
+### Screen mirroring in `screen/` (V, 2026-11-21)
 
 - **Current (v5, hardware H.264):** `screen/brick-screen.py [fps=60] [kbps=8000]` = view-only
   scrcpy equivalent. Pushes `fbcast` to `/tmp`, `adb forward tcp:5005`, retries until fbcast
@@ -107,15 +107,15 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
 - Performance findings (GBA game via gpsp running, cap 60):
   - v1 (mmap+memcpy, single-thread deflate, sleep after work): ~10 fps. Copy 50 ms, deflate 32 ms.
   - **Userspace mmap of fb0 is uncached**: memcpy of a 3 MB frame 40 ms (1 thread),
-    23 ms (2), 17 ms (4), 20 ms (every other row). **`pread()` on /dev/fb0: 4.9 ms**, full and
+    23 ms (2), 17 ms (4), 20 ms (every other row). `pread()` on /dev/fb0: 4.9 ms, full and
     fresh (verified). Measured 14 ms inside fbcast with the game running.
-  - v2 (pread, BGR, 8 parallel bands, deadline pacing): **~30 fps** sent and assembled,
+  - v2 (pread, BGR, 8 parallel bands, deadline pacing): ~30 fps sent and assembled,
     ~90 kB/frame. Per frame: read 14 ms, pack+deflate 18 ms, write 0.6 ms.
   - NextUI menu: 55 kB/frame. Game list with box art + scrolling title: 456 kB/frame.
   - USB is not the bottleneck at these rates.
-  - v3 (double-buffered: read frame k+1 while bands compress k; default cap 60): **~58 captures/s**
+  - v3 (double-buffered: read frame k+1 while bands compress k; default cap 60): ~58 captures/s
     at cap 60. Band work fully hidden behind the 13-15 ms read (wait 0.3-0.8 ms). Sent fps follows
-    what actually changes on screen (scene with 2-3 changed bands/frame: 18-45 fps sent).
+    what changes on screen (scene with 2-3 changed bands/frame: 18-45 fps sent).
     Full-motion estimate: max(read 15, deflate 18) ms, so ~53 fps.
   - Cost on the Brick: fbcast uses ~180% of one core (of 400%) at cap 60. Biggest piece is
     the kernel copy in `pread` (~15 ms per capture). Use `brick-screen.py 30` while gaming if
@@ -133,7 +133,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
     2 frames unacked and otherwise skips the capture (no deflate, so band zlib streams stay
     in step). Verified with a 10 fps viewer: fbcast sends ~10 fps, skips ~47/s, no backlog.
     Latency is bounded to ~2 frames; frame rate degrades instead of time stretching.
-  - Where the 6 MiB/s limit comes from (V): the USB link is **USB 2.0 High Speed, 480 Mbit/s**
+  - Where the 6 MiB/s limit comes from (V): the USB link is USB 2.0 High Speed, 480 Mbit/s
     (~35-40 MB/s usable), so it's software. `adb features` returns nothing: the Brick's adbd
     is a legacy one (no shell_v2/exec-out, small packets acked one by one).
   - USB gadget: configfs gadget `g1` with only `ffs.adb`; kernel has `CONFIG_USB_F_FS` /
@@ -144,9 +144,9 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
     `libOmxVenc.so` (built from TrimUI's `brick_tina_1.1.0` / `a133-aw3` Tina tree, symbols
     `VideoEncCreate`). SDK has headers: `$SYSROOT/usr/include/allwinner/include/vencoder.h`,
     `$SYSROOT/usr/include/ion_mem_alloc.h`, and the libs to link against.
-  - v5 (hardware H.264, measured with the GBA game running): **~59 fps sent, 0 skipped**,
-    ~16 kB/frame (8 Mbps target), per frame read 6-10 ms + encode 4.7 ms. **fbcast 17% of one
-    core** (v4: 180%). **Game keeps 60.3 flips/s** (unaffected). Python receiver ~0% CPU.
+  - v5 (hardware H.264, measured with the GBA game running): ~59 fps sent, 0 skipped,
+    ~16 kB/frame (8 Mbps target), per frame read 6-10 ms + encode 4.7 ms. fbcast 17% of one
+    core (v4: 180%). Game keeps 60.3 flips/s (unaffected). Python receiver ~0% CPU.
     Reconnect verified: second session decodes from its first byte.
   - With 2 frames in flight it capped at ~30 fps (ack round trip through adbd ~60 ms);
     4 in flight fixed it. Worst-case added latency ~4 frames (~66 ms).
@@ -155,7 +155,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
 
 ## Firmware / CFW status
 
-- TrimUI has NOT published u-boot or kernel source for the Brick. They published some
+- TrimUI has not published u-boot or kernel source for the Brick. They published some
   libraries and an SDK, but no BSP (source: knulli.org Brick page).
 - Knulli ships the stock bootloader, u-boot and kernel as binaries extracted from stock
   firmware. So the realistic CFW model is: stock kernel + our own userspace on SD.
@@ -172,7 +172,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
 
 - Official: https://github.com/trimui/toolchain_sdk_smartpro ("SDK and toolchain for TRIMUI
   Smart Pro TG5040", "Developerpackage - 20240105"). No Brick-specific toolchain repo found.
-  Same SoC, so it should target the Brick too. gcc / sysroot / SDL2 versions NOT yet checked.
+  Same SoC, so it should target the Brick too. gcc / sysroot / SDL2 versions not yet checked.
 - In use (V): prebuilt NextUI image `ghcr.io/loveretro/tg5040-toolchain:latest`
   (source: github.com/LoveRetro/tg5040-toolchain; tags latest/main/modernize/pr-5).
   No local image build needed. Host Docker service is disabled by default:
@@ -194,9 +194,9 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
 ## Running our own code
 
 - Stock firmware: believed to be `Apps/<name>/` on SD with `launch.sh` + `config.json`.
-  UNVERIFIED, from memory only.
+  Unverified, from memory only.
 - NextUI (V, from repo `skeleton/`): this Brick runs NextUI. Platform dirs are
-  `desktop h700 tg5040 tg5050`; no tg3040, so the Brick is **tg5040** in NextUI.
+  `desktop h700 tg5040 tg5050`; no tg3040, so the Brick is tg5040 in NextUI.
   A tool pak = folder `<SD>/Tools/tg5040/<Name>.pak/` containing `launch.sh` + binary,
   shown in the Tools menu. Emulator paks go in `<SD>/Emus/tg5040/`. Built-in Battery.pak
   launch.sh is just `cd $(dirname "$0"); ./battery.elf`.
@@ -210,7 +210,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
 - TypeScript components (Solid / Vue Vapor / Octane) run in QuickJS; a `no_std` Rust core
   (pocketjs-core, taffy layout) builds a DrawList; each platform backend draws it.
 - Targets: PSP, Vita, iOS, macOS, Symbian, PocketBook, ESP-IDF, SiFli, browser.
-  NO generic Linux / SDL2 / fbdev / DRM backend.
+  No generic Linux / SDL2 / fbdev / DRM backend.
 - Port to Brick would need: a Linux `platforms/` entry (SDL2 or EGL window, input via SDL or
   evdev), a `hosts/<id>/pocket.host.json` contract, and display/renderer/input/package-source
   driver traits. A GLES2 device already exists (`devices/gles/`, used by Symbian).
@@ -220,7 +220,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
 
 ### Port recon (2026-11-21, clone at `pocketjs/`, commit 21ac1ca)
 
-- Correction to the above: Linux support DOES exist now.
+- Correction to the above: Linux support exists now.
   - `platforms/linux/`: Rust crates `drm` (KMS dumb buffers), `fbdev` (ARGB8888 staging,
     converts to 16/24/32 bpp, no vsync), `evdev` (buttons, hat, touch; no analog sticks),
     `alsa`, `hooks`, `worker`.
@@ -232,11 +232,11 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
     (`src/gpu.rs`, 707 lines) rendering with `devices/gles/pocket-gles2`. Own evdev key
     table in `src/main.rs`. Cross-built with `cargo-zigbuild` (`tools/rg-ds-plus.ts`).
 - Brick GPU/display facts relevant to porting (V, adb):
-  - `/dev/dri/card0` + `renderD128` belong to **`pvrsrvkm`** (the GPU), not a display
-    controller. So no KMS output: the display is **fbdev only** (`/dev/fb0`).
+  - `/dev/dri/card0` + `renderD128` belong to `pvrsrvkm` (the GPU), not a display
+    controller. So no KMS output: the display is fbdev only (`/dev/fb0`).
   - PowerVR userspace in `/usr/lib`: `libEGL.so`, `libGLESv2.so`, `libGLES_CM.so`,
     `libIMGegl.so`, `libsrv_um.so`, `libpvrNULL_WSEGL.so` (null window system = EGL draws
-    straight to the display). **No `libgbm`.** SDL's `mali` backend uses this EGL path.
+    straight to the display). No `libgbm`. SDL's `mali` backend uses this EGL path.
   - Consequence: `linux-kms` should run unchanged on the Brick via its fbdev fallback
     (CPU rendering). The rg-ds-plus GPU path needs its GBM/KMS half replaced by plain
     EGL-on-fbdev. `pocket-gles2` itself (175 + 959 lines in `pocket-gles`) is reusable.
@@ -265,21 +265,21 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
   `programs/trimui-brick/hello/` (test app: highlights held buttons).
 - Build + deploy: `pocket/build.sh [--deploy]` (export → host admission check → compile →
   cross build → `pocket/PocketJS.pak`, pushed to `/mnt/SDCARD/Tools/tg5040/`). Launch from
-  NextUI **Tools → PocketJS**. `pocket/launch.sh` finds the gamepad by name and logs to
+  NextUI Tools → PocketJS. `pocket/launch.sh` finds the gamepad by name and logs to
   `PocketJS.pak/log.txt`.
 - Verified on device: app visible (draws on NextUI's visible page, yoffset 768), every button
-  highlights its label and clears on release, **Menu quits to NextUI with exit 0**, missing
+  highlights its label and clears on release, Menu quits to NextUI with exit 0, missing
   bundle exits 1 with `pocket-trimui-brick: No such file or directory (os error 2)`.
-- Button mapping confirmed by pressing each one (PSP-style, intended): **A = CIRCLE (confirm),
-  B = CROSS, X = TRIANGLE, Y = SQUARE**, L1/R1 = LTRIGGER/RTRIGGER, Select/Start.
+- Button mapping confirmed by pressing each one (PSP-style, intended): A = CIRCLE (confirm),
+  B = CROSS, X = TRIANGLE, Y = SQUARE, L1/R1 = LTRIGGER/RTRIGGER, Select/Start.
 - **Performance (CPU raster, fbdev): ~21 frames/s** (1410 frames in 67 s incl. startup),
-  **100% of one core**, single thread, 9 MB RSS. Not yet a proven CPU ceiling: the program
+  100% of one core, single thread, 9 MB RSS. Not yet a proven CPU ceiling: the program
   never calls `Framebuffer::set_partial_refresh(true)`, so every tick re-rasterizes and repacks
   the full 1024x768 frame even when nothing changes (runtime only tracks damage when the
   display descriptor has `partial_refresh`, `engine/runtime/src/coordinator.rs:796-798`), and
   the CPU frequency wasn't logged. Re-measure with partial refresh + `scaling_cur_freq` before
   deciding the GPU step is needed for 60 Hz.
-- Menu quits on **release**, and not when Vol-/Vol+ went down while Menu was held: NextUI's
+- Menu quits on release, and not when Vol-/Vol+ went down while Menu was held: NextUI's
   background `keymon` uses Menu+Vol for brightness (found in final review). Vol keys 114/115
   arrive on the pad's evdev node (event3).
 - Startup: first frame within ~1 s (busybox `date` has 1 s resolution; not measured finer).
@@ -309,12 +309,12 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
 - Code: branch `trimui-gpu` in `pocketjs/` (plan `docs/2026-11-21-pocketjs-sdl-gpu-plan.md`).
   `programs/trimui-brick/src/sdl.rs`: fullscreen 1024x768 SDL2 window, GLES 2.0 context,
   `pocket_gles2::Renderer`, flush = `SDL_GL_SwapWindow`. Input stays on evdev.
-  **GPU is the default; `--cpu` = step 1 path; `--vsync` = swap interval 1** (default 0).
+  GPU is the default; `--cpu` = step 1 path; `--vsync` = swap interval 1 (default 0).
   `launch.sh` appends the contents of `PocketJS.pak/args.txt` to the program's arguments, so the
   mode can be switched over adb (`echo --cpu > args.txt`) without a rebuild.
 - Linking: `build.sh` pulls `libSDL2-2.0.so.0` + `libGLESv2.so` from the Brick once into
   `.pocket-build/trimui-brick/libs`; `build.rs` links `SDL2` + `GLESv2` and, for that cross
-  build, sets **RUNPATH `/usr/trimui/lib`**. Without it a bare adb run fails:
+  build, sets RUNPATH `/usr/trimui/lib`. Without it a bare adb run fails:
   `libSDL2-2.0.so.0: cannot open shared object file` (adb shell has no `LD_LIBRARY_PATH`).
   zig's linker accepted the PowerVR lib's unresolved deps (`libIMGegl.so` etc.); no
   `--allow-shlib-undefined` needed. Laptop build links the laptop's own SDL2/GLESv2;
@@ -330,7 +330,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
   | CPU, `--cpu` | 20.6 (988 / 48 s) | 99% |
 
   Interval 1 did not halve the rate: no double pacing with the tick schedule. All three
-  exited 0 on Menu. **Menu+Vol changes brightness and the app stays** on the GPU path
+  exited 0 on Menu. Menu+Vol changes brightness and the app stays on the GPU path
   (tried by hand). GPU frames match the CPU frame (fbcast capture, PSNR 65-69 dB = encoder
   noise; same layout, colours, orientation). fbcast captures the GPU path fine (SDL's mali
   driver presents through fb0).
@@ -353,7 +353,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
   (`RquickjsGuest::with()` is public, so no engine change was needed). Audio opens in GPU and
   `--cpu` modes; if SDL audio fails the log says `audio: unavailable: <error>` and apps run
   silent. Host contract gained `audio.pcm`.
-- Device: SDL uses **ALSA** (`libasound.so.2`, card `audiocodec`):
+- Device: SDL uses ALSA (`libasound.so.2`, card `audiocodec`):
   `audio: SDL alsa 44100 Hz 2 ch, 1024 frames per buffer`.
 - **Measured** (hello app: a beep per button, 14 pitches, through `createWavPlayer().loadPcm()`):
   beeps audible in both modes; app-side underruns 0; GPU mode 18% of one core with
@@ -361,23 +361,23 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
   `pocketjs/.pocket-build/validation/trimui-audio/run1/`.
 - **Underrun hunt (2026-11-22)**, probe `audiotest/` (SDL audio alone over adb, no display):
   - ALSA chain: `default` = plug → softvol ("Soft Volume Master", NextUI's volume) → dmix
-    (`ipc_key 1111`) on `hw:audiocodec,0` **48 kHz, period 1024, buffer 8192** (`/etc/asound.conf`).
+    (`ipc_key 1111`) on `hw:audiocodec,0` 48 kHz, period 1024, buffer 8192 (`/etc/asound.conf`).
     SDL's buffer size only sets the dmix client; wake-ups come every slave period (21.3 ms), so
     callback gaps are multiples of it (42.7/64 ms at 2048 frames, 85/106 ms at 4096).
     `plughw:0,0` (bypassing dmix and the system volume) fails: `Operation not permitted`.
   - Probe alone: 0 underruns at 1024/2048/4096 (15-30 s each), also with fbcast running and with
     4 busy cores; 1 at 1024 with one busy core (gap 54 ms), 0 at 2048 with one busy core.
   - In the app (instrumented): mixer lock wait ≤ 49 us, mix ≤ 1.4 ms, but callback gaps up to 87 ms:
-    **TrimUI's SDL leaves `SDLAudioP2` at nice 0 / SCHED_OTHER** (no nice -20, and the
+    TrimUI's SDL leaves `SDLAudioP2` at nice 0 / SCHED_OTHER (no nice -20, and the
     `SDL_THREAD_FORCE_REALTIME_TIME_CRITICAL` hint has no effect). Fix kept: the callback sets its
-    own thread **SCHED_RR 5** on first call (verified policy=2). Underruns per ~35 s run:
-    1024: 3-4 → 2048: 3-4 → 2048+RR: **1** → 4096+RR: 2 (gap 126 ms; bigger buffers do not help,
+    own thread SCHED_RR 5 on first call (verified policy=2). Underruns per ~35 s run:
+    1024: 3-4 → 2048: 3-4 → 2048+RR: 1 → 4096+RR: 2 (gap 126 ms; bigger buffers do not help,
     so 2048 stays). The remaining stalls are below the program (dmix/kernel under GPU load).
   - Audio now opens with an app's first stream: apps without sound never open the device.
   - **Fixed (2026-11-22): own ALSA output** replaced SDL audio: thread `pocket-audio`
     (SCHED_RR 5) opens ALSA `default` (softvol + dmix kept: system volume works) with
     `pocket_linux_alsa::Pcm::open_latency(…, 100 ms)` and writes 512-frame (11.6 ms) blocks, so
-    ~100 ms stays queued (SDL refilled only after a whole period played). Result: **0 underruns**
+    ~100 ms stays queued (SDL refilled only after a whole period played). Result: 0 underruns
     in a 38 s beep run (log `audio: closed, 0 underruns`), no ALSA messages. Cost: sound starts up
     to ~100 ms after it is triggered. Added to `platforms/linux/alsa`: `open_latency`,
     `underruns()`. `build.sh` pulls `/usr/lib/libasound.so.2` too.
@@ -386,27 +386,27 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
 - **L2/R2**: the Brick reports them as ABS_Z/ABS_RZ (axes 2/5, -32768/32767), which the
   PocketJS evdev decoder dropped. Added `Decoder`/`Evdev::set_axis_buttons` in
   `platforms/linux/evdev` (an axis presses a button past the middle of its range); the
-  program maps them to **ZL/ZR** (`0x0400`/`0x0800`). Verified on device.
+  program maps them to ZL/ZR (`0x0400`/`0x0800`). Verified on device.
 
 ## PSPMAN (ObsoleteSony's PSP music player, built with PocketJS)
 
 - Closed source ("All rights reserved", no source commitment), PSP-only EBOOT; FLAC/MP3
-  decoding (libFLAC, minimp3) is compiled into its native PSP host. **A port is not
-  possible**; running the official build under PPSSPP is.
+  decoding (libFLAC, minimp3) is compiled into its native PSP host. A port is not
+  possible; running the official build under PPSSPP is.
 - Installed v0.1.0-alpha.8 (zip sha256 `09bc58c7…cfda4`, SHA256SUMS verified) on NextUI's
   PPSSPP memory stick: `Emus/tg5040/PSP.pak/PPSSPP/.config/ppsspp/PSP/GAME/PSPMAN/` (keeps
   `assets/japanese.pjpf` beside the EBOOT). Music: `.../ppsspp/PSP/MUSIC/` (a 20 s test tone,
   `pspman/test-tone.flac`). Launcher: `pspman/PSPMAN.pak` → `Tools/tg5040/PSPMAN.pak`, which
-  execs `PSP.pak/launch.sh` with the EBOOT path. **Works** (2026-11-21).
+  execs `PSP.pak/launch.sh` with the EBOOT path. Works (2026-11-21).
 
 ## Pocket Nexus family: recon for the Brick (2026-11-21)
 
 - **Pocket Applets** (`pocket-nexus/applets` + launcher `pocket-nexus/pocket-shell`, both public):
   PocketJS apps, one source built per device host contract (`.pocket` packages). Hacker News, X,
-  YouTube, Discord and GitHub already declare a **full-screen, buttons-only 480x272 layout**
+  YouTube, Discord and GitHub already declare a full-screen, buttons-only 480x272 layout
   (made for the PSP; d-pad focus + button legend). Networked applets need a PocketJS worker
   (`io.http`); the PSP host has none, so they are left out of PSP builds. On the 3DS/Tab5,
-  **Pocket Hub** (macOS 15+, Apple silicon only) installs applets and makes their network
+  Pocket Hub (macOS 15+, Apple silicon only) installs applets and makes their network
   requests. Pocket Shell's launcher is touch-first (3DS, Tab5); its PSP build runs the launcher
   alone. Omarchy Pocket (a Linux handheld host with its own daemon) exists; skipped by request.
 - Applets on the Brick, details (clone at `applets/`, 443d243; its Pocket Shell eaffb89 pins
@@ -415,7 +415,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
     Discord. The other 9 require the 3DS's touch screen (`display.auxiliary`,
     `input.touch.auxiliary`), `camera.photo` or `data.fs`.
   - On a 1-screen/no-touch/buttons target the resolver picks their `full-screen` presentation:
-    **480x272 `native`** (one logical px = rasterDensity px and the viewport fills the panel).
+    480x272 `native` (one logical px = rasterDensity px and the viewport fills the panel).
     The Brick's 1024x768 cannot be that at density 2 (960x544), so a Brick applet host needs its
     own host contract (panel 960x544) and a program that letterboxes it in the 1024x768 window.
   - Network: applets' UI realms have none; the declared worker (`lib/net-worker.ts`) does
@@ -442,7 +442,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
     `hosts.txt` hosts, transport headers (`host`, `content-length`, ...) dropped (automated
     security review: Host-header allowlist bypass).
   - **Hacker News works**: live top stories, 59 fps, exit 0 (capture in
-    `pocketjs/.pocket-build/validation/brick-applets/run1/`). **GitHub** opens on a Sign In screen
+    `pocketjs/.pocket-build/validation/brick-applets/run1/`). GitHub opens on a Sign In screen
     (QR + "Enter Token": a personal access token typed with the on-screen keyboard).
   - The audio device opens for every app; with no sound playing ALSA still logs underruns.
 - **MicroTS running on the Brick (V, 2026-11-21)**, plan `docs/2026-11-21-microts-brick-plan.md`,
@@ -457,18 +457,18 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
     boots it with `Runtime::boot_aot_deferred`; no package, no QuickJS. Same display/GPU/input.
   - `pocket/build-microts.sh [--deploy]` → `Tools/tg5040/MicroTS Lab.pak`.
   - **Works**: renders, input works (value 2 after presses), 59 fps (4066 ticks / 69 s),
-    **18% of one core** (JS hello with audio: 18%), exit 0. Capture in
+    18% of one core (JS hello with audio: 18%), exit 0. Capture in
     `pocketjs/.pocket-build/validation/brick-microts/run1/`.
 - **Pocket3D**: not one engine. Device kernels for GE (PSP), GXM (Vita), PICA200 (3DS) plus
-  desktop wgpu; each game owns its renderers. Runnable game with source: **OpenStrike's Pocket3D
-  port** (`pocket-nexus/openstrike/ports/pocket3d`, MIT): Rust sim `openstrike-core`, HUD and
-  rules as a PocketJS app in a QuickJS guest (`pocket-mod`), renderers incl. **GLES2** (Nokia E7,
-  `openstrike-symbian`). **Maps are cooked at build time from the player's own Counter-Strike
-  1.6 / Half-Life BSP+WAD files.** Brick GPU libs: `libGLESv2` (ES3 entry points present),
-  `libGLES_CM` (ES1), `libEGL`; **no Vulkan**. Pocket3D License = MIT + title card on
+  desktop wgpu; each game owns its renderers. Runnable game with source: OpenStrike's Pocket3D
+  port (`pocket-nexus/openstrike/ports/pocket3d`, MIT): Rust sim `openstrike-core`, HUD and
+  rules as a PocketJS app in a QuickJS guest (`pocket-mod`), renderers incl. GLES2 (Nokia E7,
+  `openstrike-symbian`). Maps are cooked at build time from the player's own Counter-Strike
+  1.6 / Half-Life BSP+WAD files. Brick GPU libs: `libGLESv2` (ES3 entry points present),
+  `libGLES_CM` (ES1), `libEGL`; no Vulkan. Pocket3D License = MIT + title card on
   distributed 3D products.
 - **MicroTS** (`microts/`, in development): AOT compiler, Solid TSX/Vue views (+ optional
-  compiled TS models) to Rust that drive the retained UI core **without QuickJS**. Existing AOT
+  compiled TS models) to Rust that drive the retained UI core without QuickJS. Existing AOT
   hosts: `programs/gba`, `programs/ipodnano`. Demo app: `apps/solid-aot-lab`.
 
 ## Plan

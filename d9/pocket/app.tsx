@@ -74,7 +74,7 @@ export default function App() {
   return (
     <View class="relative w-full h-full bg-[#0a0a0a]">
       <Text class="absolute left-[16] top-[10] text-base font-mono text-white">
-        {`D9  ${multi() ? "multi-tap" : "chorded"}${shift() ? "  SHIFT" : ""}`}
+        {`D9  ${multi() ? "multi-tap" : "chorded"}${shift() ? "  shift" : ""}`}
       </Text>
       <Text class="absolute left-[300] top-[12] text-xs font-mono text-[#a3a3a3]">{"Select: mode  Menu: quit"}</Text>
 

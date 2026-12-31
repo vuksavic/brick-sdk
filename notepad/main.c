@@ -32,7 +32,7 @@ static void draw_note(const d9 *s, const char *problem) {
         snprintf(line, sizeof line, "Not saved: %.30s. Menu: leave anyway", problem);
         text(small, WHITE, 0, 16, 12, line);
     } else {
-        snprintf(line, sizeof line, "%s%s", s->multi ? "multi-tap" : "chorded", s->shift ? "  SHIFT" : "");
+        snprintf(line, sizeof line, "%s%s", s->multi ? "multi-tap" : "chorded", s->shift ? "  shift" : "");
         text(big, WHITE, 0, 16, 10, line);
         text(small, GREY, 0, 300, 12, "Select: mode  Menu: notes");
     }

@@ -1,7 +1,7 @@
 // SDL2 hello-world for the TrimUI Brick.
 // Logs SDL version, video driver, display mode, renderer and every input device/event
 // to stdout (launch.sh redirects it to log.txt), so one run on the device tells us
-// what the platform actually exposes. Background colour changes on each button press;
+// what the platform exposes. Background colour changes on each button press;
 // the white bar at the bottom shows time left. Exits after N seconds (argv[1], default 30)
 // because we don't know the button mapping yet.
 #include <SDL.h>

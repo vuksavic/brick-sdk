@@ -5,7 +5,7 @@ shared code for drawing and text entry, the build setup, a screen viewer for you
 apps, and notes on how the device behaves.
 
 Everything runs on a Brick (Allwinner A133P, aarch64, PowerVR GE8300, 1024x768) with
-[NextUI](https://github.com/LoveRetro/NextUI), as a **Tools pak** from the SD card. The cross compiler
+[NextUI](https://github.com/LoveRetro/NextUI), as a Tools pak from the SD card. The cross compiler
 is NextUI's own toolchain image. Nothing here is made or endorsed by TrimUI or NextUI.
 
 ## Build your own app
@@ -46,7 +46,7 @@ the toolchain image in the `Makefile`.
 ## What works on the device
 
 - **D9** (`d9/`): phone-keypad typing on the D-pad, as an SDL2 app and a PocketJS app.
-- **Notepad** (`notepad/`) and **MeshCore** (`meshcore/`): two complete SDL2 apps that use it.
+- **Notepad** (`notepad/`) and MeshCore (`meshcore/`): two complete SDL2 apps that use it.
 - **SDL2 hello-world** (`hello/`): cross-built C, logs SDL/display/input facts.
 - **Screen mirroring** (`screen/`): Brick screen to the laptop over USB, hardware H.264, ~60 fps.
 - **PocketJS port** (upstream PR
@@ -73,7 +73,7 @@ the toolchain image in the `Makefile`.
 | `notepad/` | Notepad: writes plain text notes with D9, SDL2 |
 | `meshcore/` | MeshCore: messages through a LoRa companion radio on the USB port, SDL2 |
 | `fonts/` | JetBrains Mono, under its own licence (SIL OFL 1.1) |
-| `docs/` | Design and plan for each PocketJS step |
+| `docs/` | Designs and plans, by date |
 | `.tools/bun-1.4.2/` | The bun that PocketJS pins, from `pocket/setup.sh`, not tracked |
 
 The PocketJS source lives outside this repository, in two sibling checkouts that `pocket/setup.sh`
@@ -88,7 +88,7 @@ Override the paths with `POCKETJS_DIR` and `POCKET_APPLETS_DIR`.
 
 ## Requirements
 
-- Brick running NextUI, connected over USB. NextUI exposes a **root adb shell** with no setup.
+- Brick running NextUI, connected over USB. NextUI exposes a root adb shell with no setup.
 - `adb`.
 - C builds: Docker with image `ghcr.io/loveretro/tg5040-toolchain:latest` (gcc 8.3, TrimUI SDK
   sysroot). Start the daemon first: `sudo systemctl start docker`.
@@ -101,7 +101,7 @@ Override the paths with `POCKETJS_DIR` and `POCKET_APPLETS_DIR`.
 
 ## Usage
 
-Paks land in `/mnt/SDCARD/Tools/tg5040/` and show up under NextUI **Tools**. Each pak writes
+Paks land in `/mnt/SDCARD/Tools/tg5040/` and show up under NextUI Tools. Each pak writes
 `log.txt` into its own folder.
 
 ### SDL2 hello-world
@@ -152,7 +152,7 @@ Install the PSPMAN EBOOT into NextUI's PPSSPP memory stick at
 - NextUI treats the Brick as platform `tg5040` (same SoC as the Smart Pro), so the NextUI
   tg5040 toolchain targets it. Device glibc is 2.33; Rust builds target `.2.33` via zig.
 - A pak is a folder with `launch.sh` + binary. NextUI runs `launch.sh` when picked in Tools.
-- Display is **fbdev only** (`/dev/fb0`, BGRA, multiple pages). `/dev/dri` belongs to the GPU
+- Display is fbdev only (`/dev/fb0`, BGRA, multiple pages). `/dev/dri` belongs to the GPU
   driver, there is no KMS and no `libgbm`. TrimUI's SDL 2.30.8 (`/usr/trimui/lib`) has a `mali`
   video backend that does EGL straight onto fb0, which gives a hardware GLES2 context.
 - Gamepad `TRIMUI Player1` reports as an Xbox 360 pad. SDL's built-in mapping gets Select/Start

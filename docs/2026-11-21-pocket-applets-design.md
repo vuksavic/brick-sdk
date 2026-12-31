@@ -5,8 +5,8 @@ Status: approved 2026-11-21. Facts: `../NOTES.md`
 
 ## Intent
 
-Run Pocket Nexus's applets on the Brick, as far as the Brick can host them: **Hacker News and
-GitHub**. The other twelve need the 3DS's touch screen, a camera, a file store, or companion
+Run Pocket Nexus's applets on the Brick, as far as the Brick can host them: Hacker News and
+GitHub. The other twelve need the 3DS's touch screen, a camera, a file store, or companion
 services that only Pocket Hub on a Mac answers.
 
 ## Goals
