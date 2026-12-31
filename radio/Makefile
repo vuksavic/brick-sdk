@@ -14,7 +14,7 @@ test:
 
 radio-host: $(SOURCES)
 	cc $(FLAGS) -Ideps/host/include main.c -o $@ deps/host/lib/librtlsdr.a deps/host/lib/libusb-1.0.a \
-	  $$(pkg-config --cflags --libs sdl2) -lSDL2_ttf -lpthread -lm
+	  $$(pkg-config --cflags --libs sdl2) -lSDL2_ttf -lasound -lpthread -lm
 host: radio-host
 
 deps:

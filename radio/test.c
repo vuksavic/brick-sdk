@@ -581,6 +581,130 @@ static void recording(void) {
     rmdir(folder);
 }
 
+// ---- sound
+
+// The size of `hz` in the sound, and of everything else. Leaves out the first 0.2 s, while filters and volume settle.
+static void tone_in(const int16_t *s, int n, int rate, double hz, double *tone, double *rest) {
+    double re = 0, im = 0, all = 0;
+    int from = rate / 5, count = (n - from) / rate * rate; // whole seconds, so other whole tones do not leak in
+    if (!count) count = n - from;
+    for (int i = from; i < from + count; i++) {
+        re += s[i] * cos(2 * M_PI * hz * i / rate);
+        im += s[i] * sin(2 * M_PI * hz * i / rate);
+        all += (double)s[i] * s[i];
+    }
+    *tone = 2 * (re * re + im * im) / count / count;
+    *rest = all / count - *tone;
+}
+
+// `hz` in the sound of `mode`, made the way a sender makes it, 240 kHz below the centre.
+static void sender(tape *t, int mode, double hz, double seconds) {
+    int n = (int)(seconds * t->rate);
+    t->n = n;
+    t->iq = realloc(t->iq, (size_t)n * 2);
+    double phase = 0, swing = mode == WFM ? 50000 : 3000;
+    for (int i = 0; i < n; i++) {
+        double sound = sin(2 * M_PI * hz * i / t->rate), size = 0.3, off = -240000;
+        if (mode == WFM || mode == NFM || mode == PAGER) off += swing * sound;
+        if (mode == AM) size *= 1 + 0.5 * sound;
+        if (mode == USB || mode == LSB) off += hz; // a lone tone is a carrier beside the frequency
+        phase = fmod(phase + 2 * M_PI * off / t->rate, 2 * M_PI);
+        t->iq[2 * i] = (uint8_t)(127.5 + 127 * size * cos(phase) + 1.5 * noise() + 0.5);
+        t->iq[2 * i + 1] = (uint8_t)(127.5 + 127 * size * sin(phase) + 1.5 * noise() + 0.5);
+    }
+}
+
+static int hear(const tape *t, int mode, int piece, int16_t *out, float squelch) {
+    static demod m;
+    int n = 0;
+    demod_start(&m, mode, t->rate, -240000);
+    m.squelch = squelch;
+    for (int i = 0; i < t->n * 2; i += piece) n += demod_add(&m, t->iq + i, t->n * 2 - i < piece ? t->n * 2 - i : piece, out + n);
+    return n;
+}
+
+static void sound(void) {
+    static int16_t out[60000], again[60000];
+    double tone, rest, other;
+    tape t = {.rate = 960000};
+    const int LISTEN[] = {WFM, NFM, AM, USB, LSB, PAGER};
+    for (int i = 0; i < 6; i++) {
+        int mode = LISTEN[i], rate = mode == PAGER ? 22050 : 48000;
+        double hz = mode == LSB ? -1000 : 1000;
+        t.rate = mode == PAGER ? 970200 : 960000;
+        sender(&t, mode, hz, 1.2);
+        int n = hear(&t, mode, 65536, out, 0);
+        assert(n == rate * 12 / 10);
+        tone_in(out, n, rate, 1000, &tone, &rest);
+        assert(tone > 100 * rest && tone > 2000.0 * 2000); // 20 dB over the rest, and loud enough to hear
+        assert(hear(&t, mode, mode == AM ? 2 : 1022, again, 0) == n && !memcmp(out, again, (size_t)n * 2));
+    }
+    // each sideband leaves out the other. Beside a tone that sets the volume, 40 dB down
+    t.rate = 960000;
+    for (int mode = USB; mode <= LSB; mode++) {
+        double own = mode == USB ? 1 : -1;
+        tape both = {.rate = 960000};
+        sender(&t, mode, own * 1000, 1.2);
+        sender(&both, mode, own * -1500, 1.2);
+        for (int i = 0; i < t.n * 2; i++) t.iq[i] = (uint8_t)(t.iq[i] + both.iq[i] - 128);
+        free(both.iq);
+        int n = hear(&t, mode, 65536, out, 0);
+        tone_in(out, n, 48000, 1000, &tone, &rest);
+        tone_in(out, n, 48000, 1500, &other, &rest);
+        assert(tone > 1e4 * other);
+    }
+    // 10 Hz off is heard as 10 Hz off
+    sender(&t, USB, 1010, 1.2);
+    int n = hear(&t, USB, 65536, out, 0);
+    tone_in(out, n, 48000, 1010, &tone, &rest);
+    assert(tone > 100 * rest);
+
+    // the squelch lets the sender through and keeps the hiss out. The sender's -10 dB is what it says it is
+    static demod m;
+    demod_start(&m, NFM, 960000, -240000);
+    sender(&t, NFM, 1000, 0.5);
+    demod_add(&m, t.iq, t.n * 2, out);
+    assert(fabsf(m.level + 10.5f) < 1);
+    n = hear(&t, NFM, 65536, out, -20);
+    tone_in(out, n, 48000, 1000, &tone, &rest);
+    assert(tone > 100 * rest);
+    t.n = 0;
+    carrier(&t, 500000, 0, 0);
+    n = hear(&t, NFM, 65536, out, -20);
+    for (int i = 4800; i < n; i++) assert(!out[i]);
+
+    t.rate = 250000; // a recording at a rate that has no sound: silence, and no harm
+    assert(hear(&t, NFM, 65536, out, 0) == 0);
+    free(t.iq);
+}
+
+// The dongle's clock and the sound card's differ. Neither may run dry or fall behind.
+static void clocks(void) {
+    static queue q;
+    int16_t in[1024], out[512];
+    for (int ppm = -300; ppm <= 300; ppm += 100) {
+        memset(&q, 0, sizeof q);
+        double owed = 0;
+        int dry = 0, longest = 0;
+        for (int i = 0; i < 48000 * 60 / 512; i++) { // a minute
+            owed += 512 * (1 + ppm / 1e6);
+            if (i % 2 == 0) { // the dongle comes in larger pieces
+                int n = (int)owed;
+                for (int j = 0; j < n; j++) in[j % 1024] = 1000;
+                queue_add(&q, in, n > 1024 ? 1024 : n);
+                owed -= n > 1024 ? 1024 : n;
+            }
+            dry += !queue_take(&q, out, 512, 4800) && i > 20;
+            if (q.n > longest) longest = q.n;
+        }
+        assert(!dry && longest < 4800 + 2400);
+    }
+    memset(&q, 0, sizeof q);
+    assert(!queue_take(&q, out, 512, 4800) && !out[0] && !out[511]); // nothing there: silence
+    for (int i = 0; i < 100; i++) queue_add(&q, in, 1024);           // a jam: what is too old is dropped
+    assert(queue_take(&q, out, 512, 4800) && q.n <= 4800);
+}
+
 int main(void) {
     v3("RTLSDRBlog", "Blog V3");
     v3("Realtek", "RTL2838UHIDIR"); // what older ones say
@@ -596,6 +720,8 @@ int main(void) {
     list();
     children();
     recording();
+    sound();
+    clocks();
     printf("radio ok\n");
     return 0;
 }

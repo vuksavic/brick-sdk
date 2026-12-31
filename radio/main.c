@@ -1,10 +1,11 @@
 // A radio for the TrimUI Brick: an RTL-SDR dongle on the USB port, seen and heard. Typing is D9 (../d9).
 // dongle.h talks to the dongle, dsp.h makes sense of its samples, decode.h runs rtl_433 and
-// keeps the list, record.h writes to the card, settings.h remembers. Three threads: one reads the
-// dongle, one works on the samples and is the only one that tunes, and the main one draws.
+// keeps the list, record.h writes to the card, settings.h remembers. Four threads: one reads the
+// dongle, one works on the samples and is the only one that tunes, one feeds the sound card, and the main one draws.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE // pipe2
 #endif
+#include <alsa/asoundlib.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -37,6 +38,8 @@ static struct {
     long long rec_bytes;      // of the recording that runs
     double rec_from;          // when it started, 0 when none runs
     const char *notice;       // for the main thread to show
+    int mute;
+    float level;              // dB around the tuned frequency
     double clock;             // time of the newest sample, in seconds since 1970
     int state;                // of the dongle: 0 none, -1 can't be opened, 1 works, 2 works but can't tune there
     int direct;               // its tuner is not in use
@@ -159,19 +162,103 @@ static void work_433(const uint8_t *iq, int n, uint32_t centre, uint32_t rate) {
     pthread_mutex_unlock(&lock);
 }
 
+// ---- sound
+
+#define BLOCK 512         // samples, 11 ms
+#define KEEP 4800         // waiting for the sound card, 100 ms
+#define CARD_US 100000    // and as much inside it
+
+static queue heard_queue;
+static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
+static atomic_int sounding; // there is something to play
+
+static snd_pcm_t *sound_open(void) {
+    snd_pcm_t *pcm;
+    int e = snd_pcm_open(&pcm, "default", SND_PCM_STREAM_PLAYBACK, 0);
+    if (!e && (e = snd_pcm_set_params(pcm, SND_PCM_FORMAT_S16, SND_PCM_ACCESS_RW_INTERLEAVED, 1, 48000, 1, CARD_US))) snd_pcm_close(pcm);
+    if (e) printf("sound: %s\n", snd_strerror(e));
+    return e ? NULL : pcm;
+}
+
+// Our own thread and not SDL's sound, which ran dry on the Brick now and then: see NOTES.md.
+static void *sound_thread(void *ctx) {
+    (void)ctx;
+    int16_t block[BLOCK];
+    snd_pcm_t *pcm = NULL;
+    int dry = 0;
+    pthread_setschedparam(pthread_self(), SCHED_RR, &(struct sched_param){.sched_priority = 5}); // needs root, as on the Brick
+    while (!quitting) {
+        if (!sounding || (!pcm && !(pcm = sound_open()))) {
+            if (pcm) snd_pcm_close(pcm), pcm = NULL;
+            usleep(sounding ? 1000000 : 50000);
+            continue;
+        }
+        pthread_mutex_lock(&queue_lock);
+        queue_take(&heard_queue, block, BLOCK, KEEP);
+        pthread_mutex_unlock(&queue_lock);
+        snd_pcm_sframes_t n = snd_pcm_writei(pcm, block, BLOCK);
+        if (n >= 0) continue;
+        dry++;
+        if (snd_pcm_recover(pcm, (int)n, 1) < 0) snd_pcm_close(pcm), pcm = NULL; // opened again
+    }
+    if (pcm) snd_pcm_close(pcm);
+    printf("sound: ran dry %d times\n", dry);
+    return NULL;
+}
+
+static demod ear;
 static recorder rec;
 
+// The receiver's share of the work: what is heard at the tuned frequency.
+static void work_receiver(const uint8_t *iq, int n) {
+    static int16_t out[1 << 13];
+    int made = demod_add(&ear, iq, n, out);
+    if (rec.running && rec.wav) record_add(&rec, out, made * 2);
+    if (ear.mode != PAGER) {
+        pthread_mutex_lock(&queue_lock);
+        queue_add(&heard_queue, out, made);
+        pthread_mutex_unlock(&queue_lock);
+    }
+}
+
+// Follows what the main thread wants to hear. `moved`: the dongle is somewhere else now.
+static void set_ear(const settings *w, int on, int moved, uint32_t centre, uint32_t rate) {
+    static int32_t shift;
+    static int was_on;
+    int32_t to = (int32_t)((int64_t)w->hz - centre);
+    if (on && (moved || !was_on || w->mode != ear.mode)) {
+        demod_start(&ear, w->mode, rate, to);
+        pthread_mutex_lock(&queue_lock);
+        heard_queue.n = heard_queue.playing = 0;
+        pthread_mutex_unlock(&queue_lock);
+    } else if (on && to != shift) demod_tune(&ear, to);
+    shift = to;
+    was_on = on;
+    ear.squelch = (float)w->squelch;
+    pthread_mutex_lock(&lock);
+    sounding = on && ear.working && ear.mode != PAGER && !shared.mute;
+    shared.level = ear.level;
+    pthread_mutex_unlock(&lock);
+}
+
 // Starts and stops recording. `moved`: the samples from now on are of something else, and belong in a new file.
-static void work_record(int up, int moved, uint32_t centre, uint32_t rate) {
+static void work_record(int up, int moved, uint32_t centre, uint32_t rate, uint32_t hz, int on_433) {
     static double from;
     pthread_mutex_lock(&lock);
     int want = shared.want_rec;
     pthread_mutex_unlock(&lock);
     const char *over = rec.problem;
     if (!up && want) over = "Recording stopped, the dongle is gone";
-    if (!over && want == RAW && (!rec.running || moved)) {
+    if (!over && want == RAW && (!rec.running || rec.wav || moved)) {
         if (!rec.running) from = wall();
         if (record_start(&rec, ".", centre, rate, 0)) printf("recording %s\n", rec.name);
+        over = rec.problem;
+    }
+    if (!over && want == SOUND && (on_433 || !ear.working)) over = "Recording stopped, there is no sound here";
+    uint32_t sound_rate = ear.mode == PAGER ? 22050 : 48000;
+    if (!over && want == SOUND && (!rec.running || !rec.wav || rec.rate != sound_rate)) {
+        if (!rec.running) from = wall();
+        if (record_start(&rec, ".", hz, sound_rate, 1)) printf("recording %s\n", rec.name);
         over = rec.problem;
     }
     if (over || !want) record_stop(&rec); // up to 4 s of samples are still written, and the ring waits as long
@@ -185,7 +272,7 @@ static void work_record(int up, int moved, uint32_t centre, uint32_t rate) {
 
 // Gives the dongle what it does not have yet. Returns 1 when the samples from now on are of something else.
 static int radio_set(const settings *w, int want_433, int new_dongle) {
-    uint32_t rate = want_433 ? (uint32_t)w->rate433 : 960000, centre = CENTRE_433;
+    uint32_t rate = want_433 ? (uint32_t)w->rate433 : w->mode == PAGER ? 970200 : 960000, centre = CENTRE_433;
     if (!want_433) centre = receiver_centre((uint32_t)w->hz, radio.rate == rate ? radio.centre : 0);
     if (new_dongle || w->ppm != radio.ppm) dongle_ppm(&radio, w->ppm);
     static int gain;
@@ -239,7 +326,8 @@ static void *signal_thread(void *ctx) {
             shared.tuned++;
             pthread_mutex_unlock(&lock);
         }
-        work_record(up, changed, centre, rate);
+        set_ear(&want, up && !was_433, changed, centre, rate);
+        work_record(up, changed, centre, rate, (uint32_t)want.hz, was_433);
         if (lost != told) printf("lost %u bytes of samples\n", lost - told), told = lost;
 
         unsigned out = ring_out, have = ring_in - out, at = out % RING;
@@ -256,6 +344,7 @@ static void *signal_thread(void *ctx) {
         spectrum_add(&spec, ring + at, (int)have);
         if (rec.running && !rec.wav) record_add(&rec, ring + at, (int)have);
         if (was_433) work_433(ring + at, (int)have, centre, rate);
+        else work_receiver(ring + at, (int)have);
         since += have / 2;
         ring_out = out + have;
         samples += (int)have / 2;
@@ -351,7 +440,6 @@ static TTF_Font *huge;
 static char problem[80]; // shown in place of the buttons until the next press
 static d9 typed;
 static const char *const MODE[MODES] = {"broadcast FM", "narrow FM", "AM", "upper sideband", "lower sideband", "pagers"};
-static const int WIDTH[MODES][2] = {{-100000, 100000}, {-8000, 8000}, {-5000, 5000}, {300, 2700}, {-2700, -300}, {-8000, 8000}};
 
 static void hz_text(char *out, size_t size, int hz) {
     if (hz >= 1000000) snprintf(out, size, "%g MHz", hz / 1e6);
@@ -377,7 +465,7 @@ static int recording_text(char *out, size_t size) {
     long long bytes = shared.rec_bytes;
     pthread_mutex_unlock(&lock);
     *out = 0;
-    if (what) snprintf(out, size, "recording %d:%02d, %lld MB", s / 60, s % 60, bytes / 1000000);
+    if (what) snprintf(out, size, bytes < 9950000 ? "recording %d:%02d, %.1f MB" : "recording %d:%02d, %.0f MB", s / 60, s % 60, (double)bytes / 1e6);
     return what;
 }
 
@@ -406,7 +494,10 @@ static void draw_receiver(void) {
     text(huge, WHITE, 0, 16, 4, line);
     text_right(big, WHITE, 496, 8, MODE[set.mode]);
     hz_text(step, sizeof step, STEPS[set.step]);
-    snprintf(line, sizeof line, "step %s", step);
+    pthread_mutex_lock(&lock);
+    snprintf(line, sizeof line, shared.mute ? "muted  step %s" : "step %s", step);
+    int mute = shared.mute;
+    pthread_mutex_unlock(&lock);
     text_right(small, GREY, 496, 28, line);
     if (!missing(52, 356)) {
         draw_spectrum(52, 100);
@@ -417,7 +508,8 @@ static void draw_receiver(void) {
         SDL_RenderDrawLine(ren, x, 152 * 2, x, 156 * 2 - 1); // the tuned frequency, between the two pictures
         SDL_RenderDrawLine(ren, x + 1, 152 * 2, x + 1, 156 * 2 - 1);
     }
-    buttons("A: type  X: mode  Y: 433 MHz  Start: options  Menu: quit");
+    buttons(mute ? "A: type  B: sound  X: mode  Y: 433 MHz  Start: options  Menu: quit"
+                 : "A: type  B: mute  X: mode  Y: 433 MHz  Start: options  Menu: quit");
 }
 
 // ---- the 433 view
@@ -544,24 +636,38 @@ static void draw_type(void) {
     keypad(&typed, 106, 44);
 }
 
+static int on_433(void) {
+    static int last = 1; // the options and the keypad keep what was under them
+    if (view == LIST || view == DETAILS) last = 1;
+    if (view == RECEIVER) last = 0;
+    return last;
+}
+
 // ---- the options
 
-enum { O_RAW, O_GAIN, O_SQUELCH, O_OVER, O_RATE, O_PPM, OPTIONS_N };
+enum { O_RAW, O_SOUND, O_GAIN, O_SQUELCH, O_OVER, O_RATE, O_PPM, OPTIONS_N };
 static int option;
 
 static void draw_options(void) {
-    static const char *const NAME[OPTIONS_N] = {"Record raw samples", "Gain", "Squelch", "Burst threshold", "433 MHz sample rate", "Frequency correction"};
+    static const char *const NAME[OPTIONS_N] = {"Record raw samples", "Record sound", "Gain", "Squelch", "Burst threshold", "433 MHz sample rate", "Frequency correction"};
     static const char *const HELP[OPTIONS_N] = {
         "Everything the dongle hears, to open with rtl_433 or an SDR program",
+        "What the receiver plays, as a .wav file",
         "Lower it when strong stations show up where they are not", "Mutes everything weaker, so there is no hiss between calls",
         "Raise it when the list fills with noise", "960 shows more of the band and needs more battery",
         "Tune to a station you know and change it until the mark is on it"};
     char value[OPTIONS_N][64];
     int recorded = recording_text(value[O_RAW], 64);
+    if (recorded == SOUND) strcpy(value[O_SOUND], value[O_RAW]);
+    else strcpy(value[O_SOUND], fall.state <= 0 ? "no dongle" : on_433() ? "only in the receiver" : "off");
     if (recorded != RAW) strcpy(value[O_RAW], fall.state > 0 ? "off" : "no dongle");
     int quiet_gain = fall.state > 0 && fall.direct;
     snprintf(value[O_GAIN], 48, quiet_gain ? "not used below 24 MHz on this dongle" : set.gain < 0 ? "automatic" : "%.1f dB", set.gain / 10.0);
-    snprintf(value[O_SQUELCH], 48, set.squelch ? "%d dB" : "off", set.squelch);
+    pthread_mutex_lock(&lock);
+    if (on_433() || fall.state <= 0) snprintf(value[O_SQUELCH], 48, set.squelch ? "%d dB" : "off", set.squelch);
+    else if (set.squelch) snprintf(value[O_SQUELCH], 48, "%d dB, now %.0f", set.squelch, (double)shared.level);
+    else snprintf(value[O_SQUELCH], 48, "off, now %.0f dB", (double)shared.level);
+    pthread_mutex_unlock(&lock);
     snprintf(value[O_OVER], 48, "%d dB over the noise", set.over);
     snprintf(value[O_RATE], 48, "%d kS/s", set.rate433 / 1000);
     snprintf(value[O_PPM], 48, set.ppm ? "%+d ppm" : "0 ppm", set.ppm);
@@ -573,7 +679,7 @@ static void draw_options(void) {
         text_right(strlen(value[i]) > 22 ? small : big, i == option ? WHITE : GREY, 488, strlen(value[i]) > 22 ? y + 5 : y + 2, value[i]);
     }
     text(small, GREY, 0, 16, 36 + 27 * OPTIONS_N + 6, HELP[option]);
-    buttons(option != O_RAW ? "Left, Right: change  B: back  Menu: quit" : recorded == RAW ? "A: stop  B: back  Menu: quit" : "A: start  B: back  Menu: quit");
+    buttons(option > O_SOUND ? "Left, Right: change  B: back  Menu: quit" : recorded == (option == O_RAW ? RAW : SOUND) ? "A: stop  B: back  Menu: quit" : "A: start  B: back  Menu: quit");
 }
 
 static int within(int v, int low, int high) { return v < low ? low : v > high ? high : v; }
@@ -617,7 +723,7 @@ static void press(unsigned pressed, int x, int y) {
     if (view == OPTIONS) {
         option = within(option + y, 0, OPTIONS_N - 1);
         if (x) change_option(x);
-        if (pressed & D9_A && option == O_RAW && fall.state > 0) toggle_recording(RAW);
+        if (pressed & D9_A && fall.state > 0 && (option == O_RAW || (option == O_SOUND && !on_433()))) toggle_recording(option == O_RAW ? RAW : SOUND);
         if (pressed & (D9_B | D9_ST)) view = from;
         return;
     }
@@ -636,6 +742,11 @@ static void press(unsigned pressed, int x, int y) {
     if (pressed & D9_ST) from = view, view = OPTIONS;
     set.step = within(set.step - y, 0, COUNT(STEPS) - 1);
     if (x) set.hz = within(set.hz + x * STEPS[set.step], LOWEST, HIGHEST);
+    if (pressed & D9_B) {
+        pthread_mutex_lock(&lock);
+        shared.mute = !shared.mute;
+        pthread_mutex_unlock(&lock);
+    }
     if (pressed & D9_X) set.mode = (set.mode + 1) % MODES;
     if (pressed & D9_A) {
         int multi = typed.multi;
@@ -644,13 +755,6 @@ static void press(unsigned pressed, int x, int y) {
         typed.held = ~0u; // this press does not type
         view = TYPE;
     }
-}
-
-static int on_433(void) {
-    static int last = 1; // the options and the keypad keep what was under them
-    if (view == LIST || view == DETAILS) last = 1;
-    if (view == RECEIVER) last = 0;
-    return last;
 }
 
 static void tell_threads(void) {
@@ -677,9 +781,10 @@ int main(int argc, char **argv) {
     d9_init(&typed);
     typed.multi = 1;
 
-    pthread_t reads, works;
+    pthread_t reads, works, plays;
     pthread_create(&reads, NULL, radio_thread, NULL);
     pthread_create(&works, NULL, signal_thread, NULL);
+    pthread_create(&plays, NULL, sound_thread, NULL);
 
     static d9 drawn;
     int redraw = 1, go = GO_ON;
@@ -729,6 +834,7 @@ int main(int argc, char **argv) {
     pthread_mutex_unlock(&radio_lock);
     pthread_join(reads, NULL);
     pthread_join(works, NULL);
+    pthread_join(plays, NULL);
     printf("quit\n");
     SDL_Quit();
     return 0;

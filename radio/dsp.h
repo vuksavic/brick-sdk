@@ -212,3 +212,184 @@ static uint32_t receiver_centre(uint32_t hz, uint32_t centre) {
     int64_t below = (int64_t)centre - hz;
     return below >= 120000 && below <= 380000 ? centre : hz + 240000;
 }
+
+// What is heard around the frequency, in Hz.
+static const int WIDTH[MODES][2] = {{-100000, 100000}, {-8000, 8000}, {-5000, 5000}, {300, 2700}, {-2700, -300}, {-8000, 8000}};
+
+#define TAPS 401
+#define FIR_ROOM 4096
+
+typedef struct {
+    int taps, every, have; // one sample out for `every` in
+    iq tap[TAPS], in[TAPS + FIR_ROOM];
+} fir;
+
+// Lets through `low` to `high`, both as parts of the sample rate. Blackman, so the rest is 70 dB down.
+static void fir_start(fir *f, int taps, int every, double low, double high) {
+    double half = (high - low) / 2, centre = (high + low) / 2, sum = 0;
+    memset(f, 0, sizeof *f);
+    f->taps = taps, f->every = every;
+    f->have = taps - every; // of silence, so the first sample out comes after `every` in
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; i < taps; i++) {
+            double x = i - (taps - 1) / 2.0, turn = 2 * M_PI * i / (taps - 1);
+            double h = (x ? sin(2 * M_PI * half * x) / (M_PI * x) : 2 * half) * (0.42 - 0.5 * cos(turn) + 0.08 * cos(2 * turn));
+            if (!pass) sum += h;
+            else f->tap[i] = (iq){ // newest sample last, so turning backwards
+                (float)(h / sum * cos(2 * M_PI * centre * x)), (float)(-h / sum * sin(2 * M_PI * centre * x))};
+        }
+}
+
+static int fir_run(fir *f, const iq *in, int n, iq *out) {
+    int made = 0, at = 0;
+    while (n) {
+        int take = TAPS + FIR_ROOM - f->have < n ? TAPS + FIR_ROOM - f->have : n;
+        memcpy(f->in + f->have, in, (size_t)take * sizeof *in);
+        f->have += take, in += take, n -= take;
+        for (at = 0; at + f->taps <= f->have; at += f->every) {
+            const float *x = &f->in[at].re, *h = &f->tap[0].re;
+            float rr = 0, ii = 0, ri = 0, ir = 0;
+            for (int i = 0; i < 2 * f->taps; i += 2) {
+                rr += x[i] * h[i], ii += x[i + 1] * h[i + 1];
+                ri += x[i] * h[i + 1], ir += x[i + 1] * h[i];
+            }
+            out[made++] = (iq){rr - ii, ri + ir};
+        }
+        f->have -= at;
+        memmove(f->in, f->in + at, (size_t)f->have * sizeof *in);
+    }
+    return made;
+}
+
+typedef struct {
+    int mode;
+    float squelch;         // silence below this many dB, 0 for none
+    float level;           // dB of what is around the frequency
+    uint32_t rate;
+    int working;           // there is sound at this rate
+    iq at, step;           // turns the frequency to 0
+    int turned;
+    fir first, channel, last;
+    iq before;             // the last sample, for FM
+    float smooth, mean, volume, power;
+    int open;
+} demod;
+
+// `shift` is the wanted frequency, in Hz from the dongle's centre. Fine to call while it plays.
+static void demod_tune(demod *d, int32_t shift) {
+    double turn = -2 * M_PI * shift / d->rate;
+    d->step = (iq){(float)cos(turn), (float)sin(turn)};
+}
+
+static void demod_start(demod *d, int mode, uint32_t rate, int32_t shift) {
+    int out = mode == PAGER ? 22050 : 48000, wide = mode == WFM ? 240000 : out, every = (int)rate / wide;
+    memset(d, 0, sizeof *d);
+    d->mode = mode;
+    d->rate = rate;
+    d->at.re = 1;
+    d->working = rate % (uint32_t)wide == 0 && every > 0;
+    if (!d->working) return;
+    int taps = mode == WFM ? 33 * every + 1 : 8 * every + 1;
+    fir_start(&d->first, taps, every, -0.5 / every, 0.5 / every);
+    if (mode == WFM) fir_start(&d->last, 199, 5, -16500 / 240000.0, 16500 / 240000.0);
+    else fir_start(&d->channel, 257, 1, (double)WIDTH[mode][0] / out, (double)WIDTH[mode][1] / out);
+    demod_tune(d, shift);
+}
+
+// The change of angle since the sample before: FM.
+static float demod_angle(demod *d, iq x) {
+    iq b = d->before;
+    d->before = x;
+    return atan2f(x.im * b.re - x.re * b.im, x.re * b.re + x.im * b.im);
+}
+
+static float demod_one(demod *d, iq x) {
+    float v;
+    switch (d->mode) {
+    case NFM:
+        v = demod_angle(d, x) / 0.654f; // 5 kHz is full size
+        d->mean += (v - d->mean) * 0.026f;                  // below 200 Hz: tones for other radios, and being off
+        d->smooth += (v - d->mean - d->smooth) * 0.0385f;   // 530 us, what senders do to voices the other way
+        return d->smooth * 2.5f;
+    case PAGER: return demod_angle(d, x) / 1.425f * 0.8f;
+    case AM:
+        v = sqrtf(x.re * x.re + x.im * x.im);
+        d->mean += (v - d->mean) * 0.002f;
+        return (v - d->mean) / (d->mean + 1e-6f) * 0.6f;
+    default: // sideband
+        v = fabsf(x.re);
+        d->volume += (v - d->volume) * (v > d->volume ? 0.02f : 0.00004f); // up at once, down in half a second
+        return x.re / (d->volume + 1e-6f) * 0.4f;
+    }
+}
+
+// Turns samples into sound: 48000 per second, or 22050 for PAGER. Returns how many.
+static int demod_add(demod *d, const uint8_t *data, int n, int16_t *out) {
+    static iq x[FIR_ROOM], y[FIR_ROOM], z[FIR_ROOM]; // used by the signal thread only
+    int made = 0;
+    if (!d->working) return 0;
+    for (int took; n > 1; data += took, n -= took) {
+        took = n < 2 * FIR_ROOM ? n & ~1 : 2 * FIR_ROOM;
+        for (int i = 0; i < took / 2; i++) {
+            iq a = d->at, s = d->step, v = {(data[2 * i] - 127.5f) / 127.5f, (data[2 * i + 1] - 127.5f) / 127.5f};
+            x[i] = (iq){v.re * a.re - v.im * a.im, v.re * a.im + v.im * a.re};
+            a = (iq){a.re * s.re - a.im * s.im, a.re * s.im + a.im * s.re};
+            if (++d->turned == 1024) { // rounding makes it grow or shrink
+                float size = 1 / sqrtf(a.re * a.re + a.im * a.im);
+                a.re *= size, a.im *= size;
+                d->turned = 0;
+            }
+            d->at = a;
+        }
+        int m = fir_run(&d->first, x, took / 2, y);
+        iq *now = y;
+        if (d->mode != WFM) m = fir_run(&d->channel, y, m, z), now = z;
+        float slow = d->mode == WFM ? 1 / 4800.f : 1 / 960.f; // 20 ms
+        for (int i = 0; i < m; i++) d->power += (now[i].re * now[i].re + now[i].im * now[i].im - d->power) * slow;
+        if (d->mode == WFM) {
+            for (int i = 0; i < m; i++) {
+                d->smooth += (demod_angle(d, y[i]) / 1.963f - d->smooth) * 0.08f; // 75 kHz is full size; 50 us
+                x[i] = (iq){d->smooth * 0.8f, 0};
+            }
+            m = fir_run(&d->last, x, m, z);
+        }
+        d->level = to_db(d->power);
+        d->open = d->mode == PAGER || !d->squelch || d->level > d->squelch - (d->open ? 2 : 0);
+        for (int i = 0; i < m; i++) {
+            float v = d->mode == WFM ? z[i].re : demod_one(d, z[i]);
+            v = !d->open ? 0 : v < -1 ? -1 : v > 1 ? 1 : v;
+            out[made++] = (int16_t)(v * 32767);
+        }
+    }
+    return made;
+}
+
+// ---- between the dongle and the sound card, whose clocks differ a little
+
+#define QUEUE 48000
+
+typedef struct {
+    int16_t s[QUEUE];
+    int from, n;
+    int playing; // enough was there to start
+} queue;
+
+static void queue_add(queue *q, const int16_t *s, int n) {
+    for (int i = 0; i < n && q->n < QUEUE; i++, q->n++) q->s[(q->from + q->n) % QUEUE] = s[i];
+}
+
+// Takes n samples and keeps about `keep` waiting: one is left out or repeated now and then. Returns 0 for silence.
+static int queue_take(queue *q, int16_t *out, int n, int keep) {
+    if (q->n >= keep) q->playing = 1;
+    if (q->n < n + 1) q->playing = 0;
+    if (!q->playing) {
+        memset(out, 0, (size_t)n * sizeof *out);
+        return 0;
+    }
+    int skip = q->n > 3 * keep ? q->n - keep : q->n > keep + keep / 5; // far too much: jump
+    if (q->n < keep - keep / 5) skip = -1;
+    for (int i = 0; i < n; i++) out[i] = q->s[(q->from + i) % QUEUE];
+    q->from = (q->from + n + skip) % QUEUE;
+    q->n -= n + skip;
+    return 1;
+}
