@@ -1,0 +1,210 @@
+// Checks for everything but the drawing: cc … && ./test
+#define _GNU_SOURCE
+#include "keys.h"
+#include "term.h"
+#include <assert.h>
+#include <locale.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <wchar.h>
+
+// ---- keys.h: what a row of button presses sends, as text like "ls<enter>"
+static keys k;
+static unsigned now;
+static char got[4096];
+
+static void step(unsigned buttons, int tapped) {
+    static const char *const NAME[] = {"", "<enter>", "<esc>", "<tab>", "<bs>", "<up>", "<down>", "<left>", "<right>",
+                                       "<pgup>", "<pgdn>", "<home>", "<end>"};
+    key_event e[KEYS_MAX];
+    int n = keys_step(&k, buttons, tapped, now, e);
+    assert(n <= KEYS_MAX);
+    for (int i = 0; i < n; i++) {
+        size_t at = strlen(got);
+        if (e[i].alt) at += (size_t)sprintf(got + at, "M-");
+        if (e[i].key != KEY_CHAR) sprintf(got + at, "%s", NAME[e[i].key]);
+        else if ((unsigned char)e[i].c < 32) sprintf(got + at, "^%c", e[i].c + 64);
+        else sprintf(got + at, "%c", e[i].c);
+    }
+}
+static void at(unsigned ms, unsigned buttons) { now += ms, step(buttons, 0); }
+static void tap(unsigned hold, unsigned button) { at(20, hold), at(20, hold | button), at(20, hold), at(300, 0); }
+static void sent(const char *want) {
+    if (strcmp(got, want)) printf("sent '%s', not '%s'\n", got, want);
+    assert(!strcmp(got, want));
+    *got = 0;
+}
+static void start(int multi) { keys_init(&k, multi), *got = 0, at(20, 0); }
+
+static void keys_chorded(void) {
+    start(0);
+    tap(D9_U, D9_Y), tap(D9_U, D9_X), tap(D9_U, D9_A), tap(D9_U, D9_B), sent("abc2");
+    tap(0, D9_L2), tap(0, D9_Y), tap(0, D9_Y), sent("Jj");
+    tap(0, D9_R2), tap(0, D9_R1), sent(" 5");
+    tap(0, D9_L1), sent("<bs>");
+    step(0, 1), sent("<enter>");
+    at(20, D9_D), at(20, 0), at(20, D9_D), at(20, D9_D | D9_X), at(20, D9_D), at(300, 0), sent("<enter>"); // new line on key 0
+}
+
+static void keys_start_layer(void) {
+    start(0);
+    tap(D9_ST, D9_U), tap(D9_ST, D9_D), tap(D9_ST, D9_L), tap(D9_ST, D9_R), sent("<up><down><left><right>");
+    tap(D9_ST, D9_B), tap(D9_ST, D9_X), tap(D9_ST, D9_L1), tap(D9_ST, D9_R1), tap(D9_ST, D9_L2), tap(D9_ST, D9_R2);
+    sent("<esc><tab><pgup><pgdn><home><end>");
+    tap(D9_ST, D9_A), assert(k.ctrl), tap(D9_U, D9_A), assert(!k.ctrl), tap(D9_U, D9_A), sent("^Cc");
+    tap(D9_ST, D9_A), tap(0, D9_R2), sent("^@");
+    tap(D9_ST, D9_A), tap(D9_ST, D9_A), tap(D9_U, D9_A), sent("c"); // twice is off again
+    tap(D9_ST, D9_Y), assert(k.alt), tap(D9_U, D9_X), tap(D9_U, D9_X), sent("M-bb");
+}
+
+static void keys_no_stray(void) { // Start goes up or down while another button is held
+    start(0);
+    at(20, D9_ST), at(20, D9_ST | D9_A), at(20, D9_A), at(20, 0), assert(k.ctrl), sent("");
+    tap(0, D9_A), sent("^L");
+    at(20, D9_A), at(20, D9_A | D9_ST), at(20, D9_ST), at(20, 0), assert(!k.ctrl), sent("l");
+    at(20, D9_ST), at(20, D9_ST | D9_U), at(20, D9_U), at(900, D9_U), sent("<up>"); // stops repeating
+    at(20, D9_U | D9_Y), at(20, 0), sent("a");
+}
+
+static void keys_repeat(void) {
+    start(0);
+    at(20, D9_L1), at(399, D9_L1), sent("<bs>"), at(1, D9_L1), sent("<bs>"), at(44, D9_L1), sent(""), at(1, D9_L1), sent("<bs>");
+    at(20, 0), at(900, 0), sent("");
+    at(20, D9_ST | D9_L), at(400, D9_ST | D9_L), at(45, D9_ST | D9_L), sent("<left><left><left>");
+}
+
+static void keys_multi(void) {
+    start(1);
+    at(20, D9_U), at(20, D9_U | D9_A), at(20, D9_U), at(20, D9_U | D9_A), at(20, D9_U), sent("");
+    assert(k.pad.len == 1 && k.pad.text[0] == 'b');
+    at(800, D9_U), sent("b"), at(2000, D9_U), sent(""), at(20, 0);
+    at(20, D9_A), at(20, 0), at(20, D9_B), at(20, 0), sent(""), tap(0, D9_B), sent("<bs>"); // the first was not sent yet
+    at(20, D9_A), at(20, 0), at(20, D9_X), at(20, 0), sent("j"), tap(0, D9_X), tap(0, D9_Y), sent("<right><left>");
+    at(20, D9_A), at(20, 0), at(20, D9_U), at(20, D9_U | D9_A), sent("j"), at(20, 0), sent("a"); // another key settles it
+    at(20, D9_A), at(20, 0), at(20, D9_ST), at(20, 0), step(0, 1), sent("j<enter>"); // so does Start
+    tap(D9_ST, D9_A), at(20, D9_A), at(20, 0), at(800, 0), sent("^J");
+    tap(0, D9_SEL), assert(!k.pad.multi), tap(0, D9_A), sent("l");
+}
+
+static void keys_hidden(void) {
+    start(0);
+    tap(D9_ST, D9_SEL), assert(!k.shown);
+    tap(0, D9_U), tap(0, D9_L), tap(0, D9_A), tap(0, D9_B), tap(0, D9_X), sent("<up><left><enter><esc><tab>");
+    tap(0, D9_L1), tap(0, D9_R1), tap(0, D9_L2), tap(0, D9_R2), step(0, 1), sent("<pgup><pgdn><home><end><enter>");
+    tap(D9_ST, D9_A), assert(k.ctrl), k.ctrl = 0;
+    tap(0, D9_Y), assert(k.shown), sent(""), tap(0, D9_Y), sent("j");
+    tap(D9_ST, D9_SEL), assert(!k.shown), tap(0, D9_SEL), assert(k.shown && !k.pad.multi), sent("");
+}
+
+// ---- term.h, with a real shell
+static term t;
+static void shell(const char *command) {
+    char *argv[] = {"/bin/sh", "-c", (char *)command, NULL};
+    assert(term_open(&t, 24, 80, argv));
+}
+static const char *row_text(int row, int back) {
+    static char out[400];
+    int n = 0;
+    for (int c = 0; c < t.cols; c++) {
+        VTermScreenCell cell;
+        term_cell(&t, row, c, back, &cell);
+        n += sprintf(out + n, "%lc", cell.chars[0] ? (wint_t)cell.chars[0] : L' ');
+    }
+    while (n && out[n - 1] == ' ') n--;
+    out[n] = 0;
+    return out;
+}
+static int wait_for(int row, const char *want) { // up to 3 s
+    for (int i = 0; i < 300; i++) {
+        term_read(&t, 5);
+        if (!strcmp(row_text(row, 0), want)) return 1;
+        usleep(10000);
+    }
+    printf("row %d is '%s', not '%s'\n", row, row_text(row, 0), want);
+    return 0;
+}
+static void wait_end(void) {
+    for (unsigned from = term_ms(); !t.ended && term_ms() - from < 3000;) {
+        term_read(&t, 5);
+        usleep(10000);
+    }
+    assert(t.ended);
+}
+
+static void term_text(void) {
+    VTermScreenCell cell;
+    shell("printf 'a\\033[31mb\\033[0m žuto │\\n'; exit 3");
+    assert(wait_for(0, "ab žuto │"));
+    term_cell(&t, 0, 1, 0, &cell);
+    assert(cell.fg.rgb.red > 150 && cell.fg.rgb.green < 80);
+    wait_end(), assert(t.status == 3);
+    term_close(&t);
+    char *none[] = {"/no/such/shell", NULL};
+    assert(term_open(&t, 24, 80, none));
+    wait_end(), assert(t.status == 127 && strstr(row_text(0, 0), "/no/such/shell: No such file"));
+    term_close(&t);
+}
+
+static void term_scroll(void) {
+    shell("seq 1 3000; read x");
+    assert(wait_for(22, "3000"));
+    assert(t.back_count == BACK_MAX);
+    assert(!strcmp(row_text(0, 1), "2977") && !strcmp(row_text(0, BACK_MAX), "978")); // 978 to 2977 went off the top
+    term_resize(&t, 10, 40);
+    row_text(0, 5), row_text(9, BACK_MAX); // lines of another width stay inside the grid
+    term_close(&t);
+    shell("printf '\\033[?1049hfull'; read x");
+    assert(wait_for(0, "full") && t.full);
+    term_close(&t);
+}
+
+static void term_keys(void) {
+    if (system("command -v stty od > /dev/null")) return (void)puts("no stty or od here, keys not checked");
+    shell("stty size; read a; stty size; stty raw -echo; printf '\\033[?1hgo'; od -An -tx1 -N9");
+    assert(wait_for(0, "24 80"));
+    term_resize(&t, 30, 90);
+    term_send(&t, &(key_event){KEY_ENTER, 0, 0});
+    assert(wait_for(2, "30 90") && wait_for(3, "go"));
+    term_send(&t, &(key_event){KEY_UP, 0, 0});
+    term_send(&t, &(key_event){KEY_CHAR, 3, 0});
+    term_send(&t, &(key_event){KEY_CHAR, 'x', 1});
+    term_send(&t, &(key_event){KEY_BACKSPACE, 0, 0});
+    term_send(&t, &(key_event){KEY_ESC, 0, 0});
+    term_send(&t, &(key_event){KEY_TAB, 0, 0});
+    assert(wait_for(3, "go 1b 4f 41 03 1b 78 7f 1b 09"));
+    term_close(&t);
+}
+
+static void term_password(void) {
+    if (system("command -v stty > /dev/null")) return (void)puts("no stty here, passwords not checked");
+    shell("echo a; read x; stty -echo; echo b; read x; stty echo; echo c; read x");
+    assert(wait_for(0, "a") && !term_secret(&t));
+    term_send(&t, &(key_event){KEY_ENTER, 0, 0});
+    assert(wait_for(2, "b") && term_secret(&t));
+    term_send(&t, &(key_event){KEY_ENTER, 0, 0});
+    assert(wait_for(3, "c") && !term_secret(&t));
+    term_close(&t);
+}
+
+static void term_flood(void) { // a program that prints without end leaves time for the buttons, and Ctrl+C stops it
+    shell("yes");
+    for (int i = 0; i < 50; i++) {
+        unsigned from = term_ms();
+        term_read(&t, 8);
+        assert(term_ms() - from < 60);
+        usleep(8000); // as the app does between frames
+    }
+    term_send(&t, &(key_event){KEY_CHAR, 3, 0});
+    wait_end(), assert(t.status == 128 + SIGINT);
+    term_close(&t);
+}
+
+int main(void) {
+    signal(SIGINT, SIG_IGN); // as when started in the background: Ctrl+C has to work in the shell all the same
+    assert(setlocale(LC_CTYPE, "C.UTF-8"));
+    keys_chorded(), keys_start_layer(), keys_no_stray(), keys_repeat(), keys_multi(), keys_hidden();
+    term_text(), term_scroll(), term_keys(), term_password(), term_flood();
+    puts("terminal ok");
+}

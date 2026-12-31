@@ -23,3 +23,9 @@
 /meshcore/test
 /meshcore/meshcore
 /meshcore/*.pak/
+/terminal/deps/
+/terminal/ttf/
+/terminal/test
+/terminal/terminal
+/terminal/terminal-host
+/terminal/*.pak/
