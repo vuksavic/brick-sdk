@@ -23,3 +23,8 @@
 /meshcore/test
 /meshcore/meshcore
 /meshcore/*.pak/
+/radio/deps/
+/radio/test
+/radio/radio
+/radio/radio-host
+/radio/*.pak/
