@@ -29,3 +29,9 @@
 /radio/radio
 /radio/radio-host
 /radio/*.pak/
+/terminal/deps/
+/terminal/ttf/
+/terminal/test
+/terminal/terminal
+/terminal/terminal-host
+/terminal/*.pak/

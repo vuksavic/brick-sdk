@@ -1,0 +1,4 @@
+# Defaults for the ssh in this pak. What /root/.ssh/config says wins.
+Host *
+    AddKeysToAgent yes
+    ServerAliveInterval 15

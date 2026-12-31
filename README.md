@@ -26,7 +26,7 @@ Leave Tools and enter it again, and MyApp is in the list. Then edit `myapp/main.
 | File | What it gives you |
 |---|---|
 | `d9/sdl/d9.h` | The typing core: `d9_init`, then `d9_step(&s, buttons, milliseconds)` each frame, and the text is in `s.text`. Plain C, no SDL, so it also runs on other devices |
-| `d9/sdl/screen.h` | The window, fonts and controller (`screen_open`, `read_buttons`), and drawing (`box`, `text`, `text_box`, `keypad`) |
+| `d9/sdl/screen.h` | The window, fonts and controller (`screen_open`, `read_buttons`), and drawing (`box`, `text`, `text_box`, `keypad`, or `keypad_keys` without its help line) |
 
 `notepad/` is the next example to read, and `meshcore/` the largest.
 
@@ -46,7 +46,7 @@ the toolchain image in the `Makefile`.
 ## What works on the device
 
 - **D9** (`d9/`): phone-keypad typing on the D-pad, as an SDL2 app and a PocketJS app.
-- **Notepad** (`notepad/`) and MeshCore (`meshcore/`): two complete SDL2 apps that use it.
+- **Notepad** (`notepad/`), MeshCore (`meshcore/`) and Terminal (`terminal/`): three complete SDL2 apps that use it.
 - **SDL2 hello-world** (`hello/`): cross-built C, logs SDL/display/input facts.
 - **Screen mirroring** (`screen/`): Brick screen to the laptop over USB, hardware H.264, ~60 fps.
 - **PocketJS port** (upstream PR
@@ -73,6 +73,7 @@ the toolchain image in the `Makefile`.
 | `notepad/` | Notepad: writes plain text notes with D9, SDL2 |
 | `meshcore/` | MeshCore: messages through a LoRa companion radio on the USB port, SDL2 |
 | `radio/` | Radio: a receiver, FM/AM/DAB+ tuner and 433 MHz monitor for an RTL-SDR dongle, SDL2. Not yet run on the Brick |
+| `terminal/` | Terminal: a shell typed with D9, with tmux, btop, pfetch and ssh, SDL2 |
 | `fonts/` | JetBrains Mono, under its own licence (SIL OFL 1.1) |
 | `docs/` | Designs and plans, by date |
 | `.tools/bun-1.4.2/` | The bun that PocketJS pins, from `pocket/setup.sh`, not tracked |
@@ -112,6 +113,7 @@ cd hello && make pak && adb push Hello.pak /mnt/SDCARD/Tools/tg5040/
 make host && ./hello-host 3          # desktop sanity check
 make -C d9/sdl pak && adb push "d9/sdl/D9 SDL.pak" /mnt/SDCARD/Tools/tg5040/   # from the repository root
 make -C notepad pak && adb push notepad/Notepad.pak /mnt/SDCARD/Tools/tg5040/   # Tools → Notepad
+make -C terminal deps fonts deps-brick pak && adb push terminal/Terminal.pak /mnt/SDCARD/Tools/tg5040/   # Tools → Terminal
 ```
 
 ### Screen mirroring
