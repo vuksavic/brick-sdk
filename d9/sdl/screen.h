@@ -59,7 +59,8 @@ static void text_box(const d9 *s, int top, int rows) {
 }
 
 // The twelve keys and the four face buttons, in rows `h` high from `top` down, and what the buttons do now.
-static void keypad(const d9 *s, int top, int h) {
+// The keys and what the buttons type now, without the line of help under them.
+static void keypad_keys(const d9 *s, int top, int h) {
     char line[64];
     int pitch = h + 6;
     for (int d = 0; d < COUNT(D9_KEYS); d++) {
@@ -97,7 +98,11 @@ static void keypad(const d9 *s, int top, int h) {
             at += snprintf(line + at, sizeof line - (size_t)at, i == pending ? "[%s] " : "%s ", glyph(k[i], upper));
         text(big, WHITE, 0, 340, top + 3 * pitch + h / 4, line);
     }
-    text(small, GREY, 0, 16, top + 4 * pitch, s->key < D9_STAR ? "L1 delete  R1 digit  L2 shift  R2 space  Start+D-pad cursor"
+}
+
+static void keypad(const d9 *s, int top, int h) {
+    keypad_keys(s, top, h);
+    text(small, GREY, 0, 16, top + 4 * (h + 6), s->key < D9_STAR ? "L1 delete  R1 digit  L2 shift  R2 space  Start+D-pad cursor"
                                                                : "L1 delete  R1 more   L2 shift  R2 space  Start+D-pad cursor");
 }
 
@@ -160,8 +165,12 @@ static int read_buttons(unsigned *held, d9 *s) {
     static unsigned start; // when Start went down, 0 once another button was pressed
     unsigned changed = 0; // buttons that changed since the last step
     int result = GO_ON;
-    SDL_Event e;
-    while (SDL_PollEvent(&e)) {
+    static SDL_Event later; // without `s`, a button that changed twice waits for the next call
+    SDL_Event e = later;
+    int waiting = !!later.type;
+    later.type = 0;
+    while (waiting || SDL_PollEvent(&e)) {
+        waiting = 0;
         if (e.type == SDL_QUIT) result = QUIT;
         if (e.type == SDL_JOYBUTTONDOWN && (e.jbutton.button == 13 || e.jbutton.button == 14)) menu = 0; // Vol-, Vol+
         if (e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE)
@@ -171,7 +180,11 @@ static int read_buttons(unsigned *held, d9 *s) {
         int down;
         unsigned bit = button_of(&e, &down);
         if (!bit || down == !!(*held & bit)) continue;
-        if (s && (changed & bit)) {
+        if (!s && (changed & bit)) {
+            later = e;
+            return result;
+        }
+        if (changed & bit) {
             d9_step(s, *held, SDL_GetTicks());
             changed = 0;
         }

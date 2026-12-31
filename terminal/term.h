@@ -32,6 +32,7 @@ typedef struct {
     int ended, status; // the exit code, or 128 + the signal
     term_line *back[BACK_MAX]; // a ring, the oldest line at back_first
     int back_first, back_count;
+    unsigned pushed; // lines that ever scrolled off
 } term;
 
 static unsigned term_ms(void) {
@@ -69,6 +70,7 @@ static int term_push(int cols, const VTermScreenCell *cells, void *ctx) {
         t->back_first = (at + 1) % BACK_MAX;
     } else t->back_count++;
     t->back[at] = line;
+    t->pushed++;
     return 1;
 }
 
@@ -84,6 +86,8 @@ static int term_open(term *t, int rows, int cols, char *const argv[]) {
         sigset_t none;
         sigemptyset(&none);
         sigprocmask(SIG_SETMASK, &none, NULL);
+        for (int fd = 3; fd < 1024; fd++) close(fd); // the app's screen, sound and buttons
+        if (getenv("HOME") && chdir(getenv("HOME"))) printf("%s: %s\n", getenv("HOME"), strerror(errno));
         execvp(argv[0], argv);
         printf("%s: %s\n", argv[0], strerror(errno));
         fflush(stdout);
@@ -100,6 +104,14 @@ static int term_open(term *t, int rows, int cols, char *const argv[]) {
     vterm_color_rgb(&fg, 0xe5, 0xe5, 0xe5);
     vterm_color_rgb(&bg, 0x0a, 0x0a, 0x0a);
     vterm_screen_set_default_colors(t->screen, &fg, &bg);
+    // The 16 colours that programs ask for by number. libvterm's own blue is too dark to read here.
+    static const unsigned COLORS[16] = {0x171717, 0xe06c6c, 0x8fc27a, 0xd9b668, 0x7aa2e0, 0xc08ad0, 0x6fbfc0, 0xc8c8c8,
+                                        0x737373, 0xff8b8b, 0xaee094, 0xf5d483, 0x9dc0ff, 0xdfa8ee, 0x8fdede, 0xffffff};
+    for (int i = 0; i < 16; i++) {
+        VTermColor c;
+        vterm_color_rgb(&c, (uint8_t)(COLORS[i] >> 16), (uint8_t)(COLORS[i] >> 8), (uint8_t)COLORS[i]);
+        vterm_state_set_palette_color(vterm_obtain_state(t->vt), i, &c);
+    }
     vterm_screen_enable_altscreen(t->screen, 1);
     vterm_screen_set_callbacks(t->screen, &CALLS, t);
     vterm_screen_reset(t->screen, 1);

@@ -91,7 +91,7 @@ tmux_program > "$OUT/build/tmux.log" 2>&1 & TMUX_BUILD=$!
 wait $SSH || { tail -20 "$OUT/build/ssh.log"; exit 1; }
 wait $TMUX_BUILD || { tail -20 "$OUT/build/tmux.log"; exit 1; }
 cp src/btop/bin/btop src/pfetch/pfetch "$OUT/bin/"
-cp -r src/btop/themes "$OUT/share/btop-themes"
+mkdir "$OUT/share/btop" && cp -r src/btop/themes "$OUT/share/btop/"
 cp -r terminfo "$OUT/share/"
 cp -r /usr/lib/locale/C.utf8 "$OUT/share/locale/C.UTF-8" # tmux needs a UTF-8 locale, and the Brick has none
 "${AR%ar}strip" "$OUT"/bin/{ssh,scp,sftp,ssh-keygen,ssh-agent,ssh-add,tmux}

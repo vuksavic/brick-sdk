@@ -1,6 +1,11 @@
 // Checks for everything but the drawing: cc … && ./test
+#ifndef _GNU_SOURCE // SDL may have set it
 #define _GNU_SOURCE
+#endif
+#include "d9.h"
 #include "keys.h"
+#include "shapes.h"
+#include "sshkeys.h"
 #include "term.h"
 #include <assert.h>
 #include <locale.h>
@@ -138,7 +143,7 @@ static void term_text(void) {
     shell("printf 'a\\033[31mb\\033[0m žuto │\\n'; exit 3");
     assert(wait_for(0, "ab žuto │"));
     term_cell(&t, 0, 1, 0, &cell);
-    assert(cell.fg.rgb.red > 150 && cell.fg.rgb.green < 80);
+    assert(cell.fg.rgb.red == 0xe0 && cell.fg.rgb.green == 0x6c);
     wait_end(), assert(t.status == 3);
     term_close(&t);
     char *none[] = {"/no/such/shell", NULL};
@@ -201,10 +206,96 @@ static void term_flood(void) { // a program that prints without end leaves time 
     term_close(&t);
 }
 
+// ---- shapes.h
+static SDL_Rect r[SHAPE_MAX];
+static int on(int n, int x, int y) { // is this pixel drawn?
+    for (int i = 0; i < n; i++)
+        if (x >= r[i].x && x < r[i].x + r[i].w && y >= r[i].y && y < r[i].y + r[i].h) return 1;
+    return 0;
+}
+static void edges(uint32_t c, int w, int h, char *left, char *right, char *top, char *bottom) {
+    int n = shape(c, w, h, r);
+    assert(n > 0);
+    for (int y = 0; y < h; y++) left[y] = (char)on(n, 0, y), right[y] = (char)on(n, w - 1, y);
+    for (int x = 0; x < w; x++) top[x] = (char)on(n, x, 0), bottom[x] = (char)on(n, x, h - 1);
+}
+static void shapes(void) {
+    static const int SIZE[][2] = {{12, 22}, {14, 30}, {18, 33}, {21, 45}, {12, 26}, {15, 29}, {17, 34}};
+    for (int s = 0; s < 7; s++) {
+        int w = SIZE[s][0], h = SIZE[s][1];
+        for (uint32_t c = 0x2500; c < 0x2900; c++) { // nothing leaves its cell
+            if (c == 0x25a0) c = 0x2800;
+            int n = shape(c, w, h, r);
+            assert(n <= SHAPE_MAX && (n > 0 || c == 0x2800 || (c >= 0x2571 && c <= 0x2573)));
+            for (int i = 0; i < n; i++)
+                assert(r[i].x >= 0 && r[i].y >= 0 && r[i].w > 0 && r[i].h > 0 && r[i].x + r[i].w <= w && r[i].y + r[i].h <= h);
+        }
+        char l1[64], r1[64], t1[64], b1[64], l2[64], r2[64], t2[64], b2[64];
+        edges(L'─', w, h, l1, r1, t1, b1), edges(L'┤', w, h, l2, r2, t2, b2);
+        assert(memchr(r1, 1, (size_t)h) && !memcmp(r1, l2, (size_t)h) && !memchr(r2, 1, (size_t)h) && !memchr(t1, 1, (size_t)w));
+        edges(L'│', w, h, l1, r1, t1, b1), edges(L'╭', w, h, l2, r2, t2, b2);
+        assert(memchr(b2, 1, (size_t)w) && !memcmp(b2, t1, (size_t)w) && !memchr(t2, 1, (size_t)w) && !memchr(l2, 1, (size_t)h));
+        edges(L'═', w, h, l1, r1, t1, b1), edges(L'╠', w, h, l2, r2, t2, b2);
+        assert(!memcmp(l1, r2, (size_t)h));
+        assert(shape(L'█', w, h, r) == 1 && r[0].w == w && r[0].h == h);
+        int half = shape(L'▄', w, h, r);
+        assert(on(half, 0, h - 1) && !on(half, 0, h / 2 - 1) && on(half, 0, h / 2));
+        assert(shape(L'⣿', w, h, r) == 8 && shape(L'⠁', w, h, r) == 1);
+    }
+    assert(!shape('a', 12, 22, r));
+}
+
+// ---- sshkeys.h, with keys from ssh-keygen
+static void sh(const char *command) { if (system(command)) printf("failed: %s\n", command), abort(); }
+static int same(const char *a, const char *b) { return a && !strcmp(a, b) ? 1 : (printf("'%s', not '%s'\n", a ? a : "moved", b), 0); }
+static void ssh_keys(void) {
+    char dir[] = "/tmp/terminal-test-XXXXXX";
+    ssh_key list[8];
+    struct stat s;
+    assert(mkdtemp(dir) && !chdir(dir));
+    sh("mkdir card ssh.old; ssh-keygen -q -t ed25519 -N '' -C me -f card/plain; ssh-keygen -q -t ed25519 -N secret -f card/locked;"
+       "ssh-keygen -q -t rsa -b 2048 -m PEM -N secret -f card/old.pem; cp card/plain taken; cp card/plain card/config; cp card/plain card/-rf");
+    sh("head -c 200 card/plain > card/broken; echo 'PuTTY-User-Key-File-3: ssh-ed25519' > card/putty.ppk; echo hello > card/note.txt;"
+       "ln -s plain card/link; cp card/plain original");
+    assert(!key_move("card", "plain", "ssh"));
+    assert(!stat("ssh", &s) && (s.st_mode & 0777) == 0700 && !stat("ssh/plain", &s) && (s.st_mode & 0777) == 0600);
+    assert(access("card/plain", F_OK) && !system("cmp -s original ssh/plain"));
+    sh("cp card/locked other; cp card/locked card/plain");
+    assert(same(key_move("card", "plain", "ssh"), "The Brick has a key with this name already"));
+    assert(!access("card/plain", F_OK) && !system("cmp -s original ssh/plain"));
+    sh("touch ssh/.locked.new"); // left by a move that was cut off
+    assert(!key_move("card", "locked", "ssh") && !key_move("card", "old.pem", "ssh") && access("ssh/.locked.new", F_OK));
+    assert(same(key_move("card", "broken", "ssh"), "This key is damaged") && access("ssh/broken", F_OK) && !access("card/broken", F_OK));
+    assert(same(key_move("card", "putty.ppk", "ssh"), "A PuTTY key. Convert it with puttygen on a computer"));
+    assert(same(key_move("card", "locked.pub", "ssh"), "This is a public key, not a private one"));
+    assert(same(key_move("card", "note.txt", "ssh"), "Not an SSH key"));
+    assert(same(key_move("card", "config", "ssh"), "Rename it first, ssh uses this name itself"));
+    assert(same(key_move("card", "-rf", "ssh"), "Rename it first, with letters, digits, dots, _ or -"));
+    assert(same(key_move("card", "../taken", "ssh"), "Rename it first, with letters, digits, dots, _ or -"));
+    assert(key_move("card", "link", "ssh") && key_move("card", "missing", "ssh") && access("ssh/link", F_OK));
+    assert(!system("test \"$(ls -A ssh | tr '\\n' ' ')\" = 'locked old.pem plain '"));
+
+    assert(key_list("ssh", list, 8) == 3 && !strcmp(list[0].name, "locked") && !strcmp(list[2].name, "plain"));
+    assert(list[0].passphrase == 1 && list[1].passphrase == 1 && list[2].passphrase == 0);
+    assert(!strncmp(list[2].info, "ED25519 SHA256:", 15));
+    assert(key_list("ssh", list, 2) == 2 && key_list("nowhere", list, 8) == 0);
+    int n = key_waiting("card", list, 8); // everything but hidden files, sorted
+    assert(n == 8 && !strcmp(list[0].name, "-rf"));
+    if (geteuid()) {
+        sh("chmod 500 ssh; cp original card/new");
+        assert(same(key_move("card", "new", "ssh"), "Can't write to the key folder: Permission denied") && !access("card/new", F_OK));
+        sh("chmod 700 ssh");
+    }
+    assert(!chdir("/"));
+    char clean[80];
+    sprintf(clean, "rm -r %s", dir), sh(clean);
+}
+
 int main(void) {
     signal(SIGINT, SIG_IGN); // as when started in the background: Ctrl+C has to work in the shell all the same
     assert(setlocale(LC_CTYPE, "C.UTF-8"));
     keys_chorded(), keys_start_layer(), keys_no_stray(), keys_repeat(), keys_multi(), keys_hidden();
+    shapes(), ssh_keys();
     term_text(), term_scroll(), term_keys(), term_password(), term_flood();
     puts("terminal ok");
 }

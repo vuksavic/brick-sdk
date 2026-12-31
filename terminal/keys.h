@@ -1,6 +1,5 @@
-// Buttons to terminal keys. D9 makes the characters, this sends them on as soon as they are final, and adds the keys
+// Buttons to terminal keys, for d9.h, which comes first. D9 makes the characters, this sends them on as soon as they are final, and adds the keys
 // D9 lacks: while Start is held, or while the keypad is hidden, the buttons are arrows, Enter, Esc, Tab, Ctrl and so on.
-#include "d9.h"
 
 enum { KEY_CHAR, KEY_ENTER, KEY_ESC, KEY_TAB, KEY_BACKSPACE, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_PGUP, KEY_PGDN,
        KEY_HOME, KEY_END };
