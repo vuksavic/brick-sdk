@@ -24,6 +24,9 @@ from fontTools.varLib.instancer import instantiateVariableFont
 font = TTFont(sys.argv[1])
 if "fvar" in font:  # SF Mono comes as one file for all weights
     font = instantiateVariableFont(font, {a.axisTag: 400 if a.axisTag == "wght" else a.defaultValue for a in font["fvar"].axes})
+for table in font["cmap"].tables:  # the two Monacos keep the character codes of the old Mac OS
+    if table.cmap.get(0xB0) == "char176":
+        table.cmap = {ord(bytes([c]).decode("mac_roman")): name for c, name in table.cmap.items() if c < 256}
 font.flavor = None
 font.save(sys.argv[2])
 PY

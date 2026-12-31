@@ -90,7 +90,7 @@ static int glyph_slot(uint32_t c) {
     // only the icons are above U+FFFF, and SDL_ttf 2.0.14 can't ask for those
     if (c > 0xffff) font = 2;
     else while (font < 3 && !(glyph_fonts[font] && TTF_GlyphIsProvided(glyph_fonts[font], (Uint16)c))) font++;
-    if (font == 3 || !glyph_fonts[font]) font = 0; // its sign for a missing character
+    if (font == 3 || !glyph_fonts[font]) font = glyph_fonts[1] ? 1 : 0; // a box: Monaco's sign for a missing character is a dot
     char utf8[5];
     glyph_utf8(c, utf8);
     static Uint32 *pixels;

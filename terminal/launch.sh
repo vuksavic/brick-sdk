@@ -9,5 +9,7 @@ export HOME=/root PATH="$PWD/bin:$PATH" TERM=xterm-256color COLORTERM=truecolor 
 export LANG=C.UTF-8 LOCPATH="$PWD/share/locale" TERMINFO_DIRS="/usr/share/terminfo:$PWD/share/terminfo"
 SETTINGS="${USERDATA_PATH:-/mnt/SDCARD/.userdata/tg5040}/Terminal"
 mkdir -p "$SETTINGS"
+# btop takes its disks from /etc/fstab, which the Brick doesn't have
+[ -e /root/.config/btop/btop.conf ] || { mkdir -p /root/.config/btop && echo 'use_fstab = false' > /root/.config/btop/btop.conf; }
 # The agent holds unlocked keys in memory, and goes when the app does.
 ssh-agent ./terminal "$SETTINGS" /root/.ssh /mnt/SDCARD/Keys > log.txt 2>&1

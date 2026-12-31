@@ -577,6 +577,17 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
     13 MB of memory.
   - Laptop tests with a quick press of Menu need it held for over 250 ms: SDL3 (under sdl2-compat) holds
     back the release of the guide button.
+- 2026-12-31: Terminal (`terminal/`, SDL2 and libvterm), with OpenSSH, tmux, btop and pfetch built for the Brick.
+  - (V) Tested on the Brick by writing button events to `/dev/input/event3`, which NextUI and the apps take
+    for the real pad, and by reading pictures from `/dev/fb0` at its `yoffset`.
+  - (V) Endless output (`yes`) takes 19% of the processor, btop on screen about 1%. Ctrl+C stops the output within
+    100 ms, 60 times out of 60.
+  - The Brick has no locale, no `/etc/fstab` and no `stty`. The pak brings `C.UTF-8` (`LOCPATH`), which tmux
+    needs, and tells btop not to read `fstab`, or its disk list stays empty.
+  - `/etc/profile` resets `PATH`, so tmux must not start login shells, or the programs of the pak are gone inside it.
+  - SDL_ttf is 2.0.14: no functions for characters above U+FFFF, only the UTF-8 ones draw them.
+  - The adbd on the Brick has no `adb reverse`. `adb forward` works.
+  - The Monaco 9 and 12 files keep the character codes of the old Mac OS, so `°` came out as `∞`.
 
 ## Sources
 

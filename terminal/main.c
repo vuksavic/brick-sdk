@@ -81,9 +81,9 @@ static void draw_terminal(int panel) {
     int left = (W - shell.cols * cell_w) / 2, seen = panel ? 2 * (PANEL_TOP - 5) / cell_h : shell.rows;
     int row = shell.cursor.row, x0 = left, y0 = panel ? 0 : (H - shell.rows * cell_h) / 2;
     if (seen > shell.rows) seen = shell.rows;
-    if (shell.cursor_on || view == TERMINAL) { // the cursor's row stays in sight; a program that hides it keeps its top
-        if (shell.cursor_on && row < top) top = row;
-        if (shell.cursor_on && row >= top + seen) top = row - seen + 1;
+    if (shell.cursor_on) { // its row stays in sight. A program that hides it keeps the rows on show
+        if (row < top) top = row;
+        if (row >= top + seen) top = row - seen + 1;
     }
     if (top > shell.rows - seen) top = shell.rows - seen;
     if (top < 0) top = 0;
