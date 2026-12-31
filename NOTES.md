@@ -577,6 +577,13 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
     13 MB of memory.
   - Laptop tests with a quick press of Menu need it held for over 250 ms: SDL3 (under sdl2-compat) holds
     back the release of the guide button.
+- 2026-12-31: Radio (`radio/`, SDL2) for an RTL-SDR dongle. Only run on the laptop so far. Design in
+  `docs/2026-12-31-radio-design.md`.
+  - The driver's CMake files always make a shared library, and that fails with a static `libusb`: `radio/deps.sh` compiles
+    its sources directly.
+  - `rtl_433` ignores signals below about -12 dB unless it gets `-Y autolevel`. With it, a made-up sensor at -22 dB decoded.
+  - CPU time on the laptop at 960 kS/s, in percent of one core: spectrum 0.8, burst finder 0.8, broadcast FM 3.4, other
+    modes 1.7. To be measured on the Brick.
 
 ## Sources
 

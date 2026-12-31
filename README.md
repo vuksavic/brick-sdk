@@ -72,6 +72,7 @@ the toolchain image in the `Makefile`.
 | `d9/` | D9, phone-keypad typing on the D-pad: the method, its prior art, and the same screen in SDL2 and PocketJS |
 | `notepad/` | Notepad: writes plain text notes with D9, SDL2 |
 | `meshcore/` | MeshCore: messages through a LoRa companion radio on the USB port, SDL2 |
+| `radio/` | Radio: a receiver and 433 MHz monitor for an RTL-SDR dongle, SDL2. Not yet run on the Brick |
 | `fonts/` | JetBrains Mono, under its own licence (SIL OFL 1.1) |
 | `docs/` | Designs and plans, by date |
 | `.tools/bun-1.4.2/` | The bun that PocketJS pins, from `pocket/setup.sh`, not tracked |
