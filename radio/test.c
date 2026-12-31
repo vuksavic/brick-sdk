@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <sys/stat.h>
 #include "dongle.h"
+#include "dsp.h"
 
 // ---- a stand-in for the driver, which notes what it is told
 
@@ -139,12 +140,143 @@ static void reading(void) {
     assert(dongle_open(&d, path) == -1);
 }
 
+// ---- made-up signals
+
+typedef struct { uint8_t *iq; int n; double phase; uint32_t rate; } tape; // n samples so far
+
+static unsigned dice = 1;
+static double noise(void) { // -1 to 1, the same on every run
+    dice = dice * 1103515245 + 12345;
+    return (dice >> 16 & 32767) / 16383.5 - 1;
+}
+
+// Adds `us` microseconds of a carrier `hz` from the centre, `size` 0 to 1, in a little noise.
+static void carrier(tape *t, double us, double hz, double size) {
+    int n = (int)(us * t->rate / 1e6 + 0.5);
+    t->iq = realloc(t->iq, (size_t)(t->n + n) * 2);
+    for (int i = 0; i < n; i++, t->n++) {
+        t->phase += 2 * M_PI * hz / t->rate;
+        t->iq[2 * t->n] = (uint8_t)(127.5 + 127 * size * cos(t->phase) + 1.5 * noise() + 0.5);
+        t->iq[2 * t->n + 1] = (uint8_t)(127.5 + 127 * size * sin(t->phase) + 1.5 * noise() + 0.5);
+    }
+}
+
+static const char BITS[] = "101100101111000010101010"; // 1 is 500 us on, 0 is 1000, with 500 off after each
+static double press(tape *t, double hz) {              // returns how long it is in ms, up to the end of its last pulse
+    double us = 0;
+    for (const char *b = BITS; *b; b++) {
+        carrier(t, *b == '1' ? 500 : 1000, hz, 0.5);
+        carrier(t, 500, 0, 0);
+        us += *b == '1' ? 1000 : 1500;
+    }
+    return (us - 500) / 1000;
+}
+
+// ---- the spectrum
+
+static int highest(const float *db) {
+    int at = 0;
+    for (int i = 1; i < BINS; i++)
+        if (db[i] > db[at]) at = i;
+    return at;
+}
+
+static void waterfall(void) {
+    static spectrum s;
+    float db[BINS];
+    tape t = {.rate = 960000};
+    carrier(&t, 20000, 100000, 0.5);
+    spectrum_add(&s, t.iq, t.n * 2);
+    spectrum_take(&s, db);
+    assert(abs(highest(db) - (512 + 107)) <= 1 && fabsf(db[highest(db)] + 6) < 2); // half of full size is -6 dB
+
+    memset(&s, 0, sizeof s);
+    t.n = 0; // 2 ms somewhere in a row of 50 ms
+    carrier(&t, 30000, 0, 0);
+    carrier(&t, 2000, -200000, 0.1);
+    carrier(&t, 18000, 0, 0);
+    spectrum_add(&s, t.iq, t.n * 2);
+    spectrum_take(&s, db);
+    int at = highest(db);
+    float rest = -200;
+    for (int i = 0; i < BINS; i++)
+        if (abs(i - at) > 3 && db[i] > rest) rest = db[i];
+    assert(abs(at - (512 - 213)) <= 1 && db[at] > rest + 20);
+
+    // the false signal at the centre is not shown
+    memset(&s, 0, sizeof s);
+    for (int i = 0; i < t.n; i++) t.iq[2 * i] = (uint8_t)(t.iq[2 * i] + 20);
+    spectrum_add(&s, t.iq, t.n * 2);
+    spectrum_take(&s, db);
+    assert(db[512] < db[at] - 20);
+    free(t.iq);
+}
+
+// ---- bursts
+
+static burst found[8];
+
+static int find(const tape *t, int piece) {
+    static finder f;
+    int n = 0;
+    finder_start(&f, t->rate);
+    for (int i = 0; i < t->n * 2; i += piece)
+        n += finder_add(&f, t->iq + i, t->n * 2 - i < piece ? t->n * 2 - i : piece, found + n, (int)(sizeof found / sizeof *found) - n);
+    return n;
+}
+
+static void bursts(uint32_t rate) {
+    tape t = {.rate = rate};
+    carrier(&t, 1000000, 0, 0);
+    double ms = press(&t, 80000);
+    carrier(&t, 300000, 0, 0);
+    burst first = {0};
+    const int PIECE[] = {262144, 1000, 2};
+    for (int i = 0; i < 3; i++) {
+        assert(find(&t, PIECE[i]) == 1);
+        const burst *b = found;
+        assert(fabs(b->at - 1) < 0.002 && fabs(b->ms - ms) < 3 && abs(b->offset - 80000) < 1000);
+        assert(fabsf(b->db + 6) < 2);
+        assert(b->n == 47); // 24 pulses and the 23 gaps between them
+        for (int j = 0; j < b->n; j++) assert(abs((int)b->us[j] - (j % 2 || BITS[j / 2] == '1' ? 500 : 1000)) <= 40);
+        if (i) assert(!memcmp(&first, b, sizeof first));
+        first = *b;
+    }
+
+    t.n = 0;
+    carrier(&t, 200000, 0, 0);
+    press(&t, 30000);
+    carrier(&t, 60000, 0, 0); // the same press goes on
+    press(&t, 30000);
+    carrier(&t, 150000, 0, 0); // another one
+    press(&t, -50000);
+    carrier(&t, 150000, 0, 0);
+    assert(find(&t, 65536) == 2 && abs(found[0].offset - 30000) < 1000 && abs(found[1].offset + 50000) < 1000);
+
+    t.n = 0;
+    carrier(&t, 5e6, 0, 0);
+    assert(find(&t, 262144) == 0);
+
+    t.n = 0; // a carrier that stays is not a burst for ever: what comes after it is still found
+    carrier(&t, 200000, 0, 0);
+    carrier(&t, 7e6, 10000, 0.1);
+    carrier(&t, 1e6, 0, 0);
+    press(&t, 80000);
+    carrier(&t, 150000, 0, 0);
+    int n = find(&t, 262144);
+    assert(n >= 1 && abs(found[n - 1].offset - 80000) < 1000);
+    free(t.iq);
+}
+
 int main(void) {
     v3("RTLSDRBlog", "Blog V3");
     v3("Realtek", "RTL2838UHIDIR"); // what older ones say
     v4("Blog V4");
     v4("Blog V4L");
     reading();
+    waterfall();
+    bursts(250000);
+    bursts(960000);
     printf("radio ok\n");
     return 0;
 }

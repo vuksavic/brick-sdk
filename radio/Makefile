@@ -4,7 +4,7 @@
 IMAGE := ghcr.io/loveretro/tg5040-toolchain:latest
 
 test:
-	cc -g -Wall -Wextra -Werror -fsanitize=address,undefined -Ideps/host/include test.c -o test -lpthread -lm && ./test
+	cc -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -Ideps/host/include test.c -o test -lpthread -lm && ./test
 
 deps:
 	./deps.sh fetch
