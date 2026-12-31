@@ -1,6 +1,6 @@
 // A radio for the TrimUI Brick: an RTL-SDR dongle on the USB port, seen and heard. Typing is D9 (../d9).
 // dongle.h talks to the dongle, dsp.h makes sense of its samples, decode.h runs rtl_433 and
-// keeps the list, settings.h remembers. Three threads: one reads the
+// keeps the list, record.h writes to the card, settings.h remembers. Three threads: one reads the
 // dongle, one works on the samples and is the only one that tunes, and the main one draws.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE // pipe2
@@ -13,6 +13,7 @@
 #include "dsp.h"
 #include "settings.h"
 #include "decode.h"
+#include "record.h"
 #define D9_MAX 20
 #include "../d9/sdl/screen.h"
 
@@ -24,6 +25,7 @@
 
 static enum { LIST, DETAILS, RECEIVER, TYPE, OPTIONS } view = LIST;
 static settings set = DEFAULTS;
+enum { NOTHING, RAW, SOUND }; // what is recorded
 
 // ---- between the threads
 
@@ -31,7 +33,10 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER; // for `shared`, and fo
 static struct {
     settings want;            // what the main thread asks for
     int want_433;             // the 433 view and not the receiver
-    int restarted;            // the decoder was, and the main thread has not said so yet
+    int want_rec;             // NOTHING, RAW or SOUND; the signal thread takes it back when that ends by itself
+    long long rec_bytes;      // of the recording that runs
+    double rec_from;          // when it started, 0 when none runs
+    const char *notice;       // for the main thread to show
     double clock;             // time of the newest sample, in seconds since 1970
     int state;                // of the dongle: 0 none, -1 can't be opened, 1 works, 2 works but can't tune there
     int direct;               // its tuner is not in use
@@ -113,6 +118,13 @@ static unsigned ticks(void) {
     return (unsigned)(t.tv_sec * 1000 + t.tv_nsec / 1000000);
 }
 
+static void notice(const char *what) {
+    printf("%s\n", what);
+    pthread_mutex_lock(&lock);
+    shared.notice = what;
+    pthread_mutex_unlock(&lock);
+}
+
 // autolevel: by itself rtl_433 leaves out everything below -12 dB, also what is well over the noise.
 static void start_433(uint32_t centre, uint32_t rate, double from) {
     char input[48];
@@ -133,9 +145,7 @@ static void work_433(const uint8_t *iq, int n, uint32_t centre, uint32_t rate) {
         failed = ticks();
         printf("rtl_433 stopped or fell behind, starting it again\n");
         start_433(centre, rate, now);
-        pthread_mutex_lock(&lock);
-        shared.restarted = 1;
-        pthread_mutex_unlock(&lock);
+        notice("Decoder restarted, some signals were missed");
     }
     int found = finder_add(&bursts, iq, n, b, COUNT(b));
     pthread_mutex_lock(&lock);
@@ -146,6 +156,30 @@ static void work_433(const uint8_t *iq, int n, uint32_t centre, uint32_t rate) {
     while (child_line(&rtl_433, line, sizeof line)) rows_decode(f, json_fields(line, f, COUNT(f)), fed_from);
     rows_tick(now);
     shared.clock = now;
+    pthread_mutex_unlock(&lock);
+}
+
+static recorder rec;
+
+// Starts and stops recording. `moved`: the samples from now on are of something else, and belong in a new file.
+static void work_record(int up, int moved, uint32_t centre, uint32_t rate) {
+    static double from;
+    pthread_mutex_lock(&lock);
+    int want = shared.want_rec;
+    pthread_mutex_unlock(&lock);
+    const char *over = rec.problem;
+    if (!up && want) over = "Recording stopped, the dongle is gone";
+    if (!over && want == RAW && (!rec.running || moved)) {
+        if (!rec.running) from = wall();
+        if (record_start(&rec, ".", centre, rate, 0)) printf("recording %s\n", rec.name);
+        over = rec.problem;
+    }
+    if (over || !want) record_stop(&rec); // up to 4 s of samples are still written, and the ring waits as long
+    if (over) notice(over), rec.problem = NULL;
+    pthread_mutex_lock(&lock);
+    if (over) shared.want_rec = NOTHING;
+    shared.rec_bytes = rec.bytes;
+    shared.rec_from = rec.running ? from : 0;
     pthread_mutex_unlock(&lock);
 }
 
@@ -205,6 +239,7 @@ static void *signal_thread(void *ctx) {
             shared.tuned++;
             pthread_mutex_unlock(&lock);
         }
+        work_record(up, changed, centre, rate);
         if (lost != told) printf("lost %u bytes of samples\n", lost - told), told = lost;
 
         unsigned out = ring_out, have = ring_in - out, at = out % RING;
@@ -219,6 +254,7 @@ static void *signal_thread(void *ctx) {
         have &= ~1u;
         bursts.over = (float)want.over;
         spectrum_add(&spec, ring + at, (int)have);
+        if (rec.running && !rec.wav) record_add(&rec, ring + at, (int)have);
         if (was_433) work_433(ring + at, (int)have, centre, rate);
         since += have / 2;
         ring_out = out + have;
@@ -233,6 +269,7 @@ static void *signal_thread(void *ctx) {
         pthread_mutex_unlock(&lock);
     }
     child_stop(&rtl_433);
+    record_stop(&rec);
     return NULL;
 }
 
@@ -333,6 +370,17 @@ static int missing(int top, int bottom) {
     return !!say;
 }
 
+// "recording 0:42, 81 MB", or nothing. Returns what is recorded.
+static int recording_text(char *out, size_t size) {
+    pthread_mutex_lock(&lock);
+    int what = shared.rec_from ? shared.want_rec : NOTHING, s = (int)(wall() - shared.rec_from);
+    long long bytes = shared.rec_bytes;
+    pthread_mutex_unlock(&lock);
+    *out = 0;
+    if (what) snprintf(out, size, "recording %d:%02d, %lld MB", s / 60, s % 60, bytes / 1000000);
+    return what;
+}
+
 static void draw_spectrum(int top, int h) {
     SDL_Point line[BINS];
     char edge[24];
@@ -353,7 +401,7 @@ static void draw_spectrum(int top, int h) {
 }
 
 static void draw_receiver(void) {
-    char line[40], step[20];
+    char line[64], step[20];
     snprintf(line, sizeof line, STEPS[set.step] < 1000 || set.hz % 1000 ? "%.5f MHz" : "%.3f MHz", set.hz / 1e6);
     text(huge, WHITE, 0, 16, 4, line);
     text_right(big, WHITE, 496, 8, MODE[set.mode]);
@@ -362,6 +410,7 @@ static void draw_receiver(void) {
     text_right(small, GREY, 496, 28, line);
     if (!missing(52, 356)) {
         draw_spectrum(52, 100);
+        if (recording_text(line, sizeof line)) text(small, WHITE, 1, 256, 58, line); // level with the ends of the band
         fall_draw(156, 200);
         int x = x_of(set.hz);
         SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
@@ -407,13 +456,14 @@ static void draw_mark(uint32_t hz, int bright, int y) {
 }
 
 static void draw_list(void) {
-    char line[64];
+    char line[64], rec_line[64];
     int at = list_take(), top = at - LINES / 2;
     if (top > list_n - LINES) top = list_n - LINES;
     if (top < 0) top = 0;
     text(big, WHITE, 0, 16, 10, "433 MHz");
     snprintf(line, sizeof line, "%.3f MHz  %u kS/s", fall.centre / 1e6, fall.rate / 1000);
-    if (fall.state > 0) text_right(small, GREY, 496, 12, line);
+    if (recording_text(rec_line, sizeof rec_line)) text_right(small, WHITE, 496, 12, rec_line);
+    else if (fall.state > 0) text_right(small, GREY, 496, 12, line);
     if (!missing(40, 156)) {
         fall_draw(40, 116);
         for (int i = list_n - 1; i >= 0; i--)
@@ -496,16 +546,19 @@ static void draw_type(void) {
 
 // ---- the options
 
-enum { O_GAIN, O_SQUELCH, O_OVER, O_RATE, O_PPM, OPTIONS_N };
+enum { O_RAW, O_GAIN, O_SQUELCH, O_OVER, O_RATE, O_PPM, OPTIONS_N };
 static int option;
 
 static void draw_options(void) {
-    static const char *const NAME[OPTIONS_N] = {"Gain", "Squelch", "Burst threshold", "433 MHz sample rate", "Frequency correction"};
+    static const char *const NAME[OPTIONS_N] = {"Record raw samples", "Gain", "Squelch", "Burst threshold", "433 MHz sample rate", "Frequency correction"};
     static const char *const HELP[OPTIONS_N] = {
+        "Everything the dongle hears, to open with rtl_433 or an SDR program",
         "Lower it when strong stations show up where they are not", "Mutes everything weaker, so there is no hiss between calls",
         "Raise it when the list fills with noise", "960 shows more of the band and needs more battery",
         "Tune to a station you know and change it until the mark is on it"};
-    char value[OPTIONS_N][48];
+    char value[OPTIONS_N][64];
+    int recorded = recording_text(value[O_RAW], 64);
+    if (recorded != RAW) strcpy(value[O_RAW], fall.state > 0 ? "off" : "no dongle");
     int quiet_gain = fall.state > 0 && fall.direct;
     snprintf(value[O_GAIN], 48, quiet_gain ? "not used below 24 MHz on this dongle" : set.gain < 0 ? "automatic" : "%.1f dB", set.gain / 10.0);
     snprintf(value[O_SQUELCH], 48, set.squelch ? "%d dB" : "off", set.squelch);
@@ -520,7 +573,7 @@ static void draw_options(void) {
         text_right(strlen(value[i]) > 22 ? small : big, i == option ? WHITE : GREY, 488, strlen(value[i]) > 22 ? y + 5 : y + 2, value[i]);
     }
     text(small, GREY, 0, 16, 36 + 27 * OPTIONS_N + 6, HELP[option]);
-    buttons("Left, Right: change  B: back  Menu: quit");
+    buttons(option != O_RAW ? "Left, Right: change  B: back  Menu: quit" : recorded == RAW ? "A: stop  B: back  Menu: quit" : "A: start  B: back  Menu: quit");
 }
 
 static int within(int v, int low, int high) { return v < low ? low : v > high ? high : v; }
@@ -543,6 +596,12 @@ static void change_option(int by) {
 
 // ---- the main thread
 
+static void toggle_recording(int what) {
+    pthread_mutex_lock(&lock);
+    shared.want_rec = shared.want_rec == what ? NOTHING : what;
+    pthread_mutex_unlock(&lock);
+}
+
 static void draw(void) {
     box(0, 0, 512, 384, BACK);
     if (view == TYPE) draw_type();
@@ -558,6 +617,7 @@ static void press(unsigned pressed, int x, int y) {
     if (view == OPTIONS) {
         option = within(option + y, 0, OPTIONS_N - 1);
         if (x) change_option(x);
+        if (pressed & D9_A && option == O_RAW && fall.state > 0) toggle_recording(RAW);
         if (pressed & (D9_B | D9_ST)) view = from;
         return;
     }
@@ -653,7 +713,7 @@ int main(int argc, char **argv) {
         }
         redraw |= fall_take() && view != TYPE;
         pthread_mutex_lock(&lock);
-        if (shared.restarted) snprintf(problem, sizeof problem, "Decoder restarted, some signals were missed"), shared.restarted = 0;
+        if (shared.notice) snprintf(problem, sizeof problem, "%s", shared.notice), shared.notice = NULL, redraw = 1;
         pthread_mutex_unlock(&lock);
         if (redraw || (view == TYPE && memcmp(&typed, &drawn, sizeof typed))) {
             draw();

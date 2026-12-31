@@ -6,6 +6,8 @@
 #include "dsp.h"
 #include "settings.h"
 #include "decode.h"
+#include "record.h"
+#include <dirent.h>
 
 // ---- a stand-in for the driver, which notes what it is told
 
@@ -453,6 +455,132 @@ static void children(void) {
     }
 }
 
+// ---- recordings
+
+static char folder[] = "/tmp/radio-test-XXXXXX";
+static recorder rec;
+
+// Reads the files of the folder in the order they were made into `all`, and removes them. Returns how many bytes.
+static int collect(uint8_t *all, int max, int *files, const char *name) {
+    char path[300], base[100];
+    int n = 0;
+    *files = 0;
+    snprintf(base, sizeof base, "%.*s", (int)(strrchr(name, '.') - name), name);
+    for (int i = 1; i < 100; i++) {
+        if (i == 1) snprintf(path, sizeof path, "%s/%s", folder, name);
+        else snprintf(path, sizeof path, "%s/%s-%d%s", folder, base, i, strrchr(name, '.'));
+        FILE *file = fopen(path, "rb");
+        if (!file) break;
+        n += (int)fread(all + n, 1, (size_t)(max - n), file);
+        fclose(file);
+        remove(path);
+        ++*files;
+    }
+    return n;
+}
+
+static void left_nothing(void) {
+    DIR *d = opendir(folder);
+    int n = 0;
+    for (struct dirent *e; (e = readdir(d)); ) n += *e->d_name != '.';
+    closedir(d);
+    assert(!n);
+}
+
+static void begin(uint32_t hz, uint32_t rate, int wav) { // not across two seconds, the names have the time
+    struct timespec t;
+    clock_gettime(CLOCK_REALTIME, &t);
+    if (t.tv_nsec > 500000000) usleep(520000);
+    assert(record_start(&rec, folder, hz, rate, wav));
+}
+
+static void recording(void) {
+    static uint8_t data[400000], back[800000];
+    char name[80];
+    int files, n;
+    struct tm t = {.tm_year = 126, .tm_mon = 11, .tm_mday = 31, .tm_hour = 10, .tm_min = 49, .tm_sec = 12};
+    record_name(name, sizeof name, 433920000, 250000, 0, &t);
+    assert(!strcmp(name, "433.92M_250k_20261231-104912.cu8"));
+    record_name(name, sizeof name, 7340125, 970200, 0, &t);
+    assert(!strcmp(name, "7.340125M_970.2k_20261231-104912.cu8"));
+    record_name(name, sizeof name, 100300000, 48000, 1, &t);
+    assert(!strcmp(name, "100.300M_20261231-104912.wav"));
+
+    assert(mkdtemp(folder));
+    for (int i = 0; i < (int)sizeof data; i++) data[i] = (uint8_t)(i * 7 + i / 256);
+    rec.split = 1000;
+    begin(433920000, 250000, 0);
+    snprintf(name, sizeof name, "%s", rec.name);
+    for (int i = 0; i < 3500; i += 500) record_add(&rec, data + i, 500);
+    record_stop(&rec);
+    assert(!rec.problem && rec.bytes == 3500);
+    n = collect(back, sizeof back, &files, name);
+    assert(files == 4 && n == 3500 && !memcmp(back, data, 3500));
+
+    rec.split = 0; // the usual 2 GB
+    begin(433920000, 250000, 0); // two in the same second: the first one is not touched
+    snprintf(name, sizeof name, "%s", rec.name);
+    record_add(&rec, data, 100);
+    record_stop(&rec);
+    assert(record_start(&rec, folder, 433920000, 250000, 0));
+    record_add(&rec, data + 100, 200);
+    record_stop(&rec);
+    n = collect(back, sizeof back, &files, name);
+    assert(files == 2 && n == 300 && !memcmp(back, data, 300));
+
+    begin(433920000, 250000, 0); // tuned somewhere else while it runs
+    snprintf(name, sizeof name, "%s", rec.name);
+    record_add(&rec, data, 100);
+    assert(record_start(&rec, folder, 100240000, 960000, 0));
+    record_add(&rec, data + 100, 60);
+    record_stop(&rec);
+    n = collect(back, sizeof back, &files, name);
+    assert(files == 1 && n == 100);
+    n = collect(back, sizeof back, &files, rec.name);
+    assert(files == 1 && n == 60 && strstr(rec.name, "100.24M_960k_") == rec.name && !memcmp(back, data + 100, 60));
+
+    begin(433920000, 250000, 0); // the card can't keep up: it stops, and what is there has no gap
+    snprintf(name, sizeof name, "%s", rec.name);
+    pthread_mutex_lock(&rec.writing); // the card pauses
+    for (int i = 0; i < 100 && !rec.problem; i++) record_add(&rec, data, sizeof data);
+    pthread_mutex_unlock(&rec.writing);
+    assert(rec.problem && !strcmp(rec.problem, "Recording stopped, the card is too slow"));
+    record_stop(&rec);
+    n = collect(back, sizeof back, &files, name);
+    assert(files == 1 && n == (int)sizeof back && !memcmp(back, data, sizeof data) && !memcmp(back + sizeof data, data, sizeof data));
+
+    rec.spare = 1LL << 60;
+    assert(!record_start(&rec, folder, 433920000, 250000, 0));
+    assert(!strcmp(rec.problem, "Recording stopped, the card is full"));
+    rec.spare = 0;
+    assert(!record_start(&rec, "/nowhere", 433920000, 250000, 0) && !strcmp(rec.problem, "Can't write to the card"));
+    record_stop(&rec); // nothing runs: nothing happens
+    left_nothing();
+
+    // sound: readable even if the Brick is switched off while recording
+    begin(100300000, 48000, 1);
+    snprintf(name, sizeof name, "%s", rec.name);
+    record_add(&rec, data, 300000); // 3.1 s
+    char path[200];
+    snprintf(path, sizeof path, "%s/%s", folder, name);
+    uint32_t head[11] = {0};
+    for (int i = 0; i < 200 && head[10] < 300000 - 96000; i++) {
+        usleep(10000);
+        FILE *file = fopen(path, "rb");
+        assert(fread(head, 1, 44, file) == 44);
+        fclose(file);
+    }
+    assert(head[10] >= 300000 - 96000 && head[1] == head[10] + 36);
+    record_stop(&rec);
+    n = collect(back, sizeof back, &files, name);
+    assert(files == 1 && n == 300044 && !memcmp(back + 44, data, 300000));
+    memcpy(head, back, 44);
+    assert(!memcmp(back, "RIFF", 4) && !memcmp(back + 8, "WAVEfmt ", 8) && !memcmp(back + 36, "data", 4));
+    assert(head[10] == 300000 && head[6] == 48000 && head[7] == 96000);
+    left_nothing();
+    rmdir(folder);
+}
+
 int main(void) {
     v3("RTLSDRBlog", "Blog V3");
     v3("Realtek", "RTL2838UHIDIR"); // what older ones say
@@ -467,6 +595,7 @@ int main(void) {
     json();
     list();
     children();
+    recording();
     printf("radio ok\n");
     return 0;
 }

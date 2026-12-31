@@ -5,7 +5,7 @@
 PAK := Radio.pak
 FONT ?= ../fonts/JetBrainsMono-Regular.ttf
 SHARED := ../d9/sdl
-SOURCES := main.c dongle.h dsp.h decode.h settings.h $(SHARED)/screen.h $(SHARED)/d9.h
+SOURCES := main.c dongle.h dsp.h decode.h record.h settings.h $(SHARED)/screen.h $(SHARED)/d9.h
 FLAGS := -O3 -ffast-math -Wall -Wextra -Wno-unused-function
 IMAGE := ghcr.io/loveretro/tg5040-toolchain:latest
 
