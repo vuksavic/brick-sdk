@@ -3,10 +3,11 @@
 ![The module on a Brick Hammer, from behind and from the front](img/pair.jpg)
 
 Holds a Heltec V3 behind the Brick's screen, plugged into the USB-C host port between the shoulder buttons. It slides on from
-above. A frame around the screen holds it. Two printed parts: `shell.stl` and `back.stl`.
+above, and a frame around the screen holds it. It prints in two parts, `shell.stl` and `back.stl`.
 
 The frame's left side (seen from the front) has a window around the volume keys, so they still work. The right side ends just
-above the slider. In front of the slider and the power key only a low rim goes on, and holds the Brick's edge. A slot along the top lets the light bar shine through. The Heltec's display faces away from you, on the back.
+above the slider. In front of the slider and the power key only a low rim goes on, and holds the Brick's edge.
+A slot along the top lets the light bar shine through. The Heltec's display faces away from you, on the back.
 
 The look follows the Brick Hammer: the same width, the grip's corner radius and its fine grooves. The lower edge is one 45 degree
 bevel that starts level with the grip, so index fingers have room above the shoulder buttons. The dimple is the Heltec's PRG
@@ -31,8 +32,8 @@ The sizes in `case.py` are from a Brick Hammer measured with a ruler, so they ar
 | Top edge to the bottom edge of the glass | `GLASS` | 57.0 mm |
 
 Print `fit.stl` first. It is a slice of the frame, 1.2 cm3, lying flat. Slide it over the Brick's top edge, with the
-half-round screw hole at the back and the inner groove on the volume keys' side. It should go on without force and not rattle much. Too tight or too loose: change `BRICK_W` or `BRICK_D` and run
-`case.py` again. Then print `back.stl` and check that the screen and the keys are free.
+half-round screw hole at the back and the inner groove on the volume keys' side. It should go on without
+force and not rattle much. If it is too tight or too loose, change `BRICK_W` or `BRICK_D` and run `case.py` again. Then print `back.stl` and check that the screen and the keys are free.
 
 ## Parts
 
@@ -76,8 +77,8 @@ that has a USB-C socket.
    along the edge of the display.
 5. Lay the Brick's plug into the neck and fix it with a drop of epoxy or hot glue. The wires run up from it, turn along the
    board's lower edge, behind the board, and bend up to the Heltec's plug.
-6. Put the back on and drive the five screws in. The bezel is in the way of the one on the volume side, so tilt the key a little there:
-   that is why they have a hex socket. The heads must not stand out.
+6. Put the back on and drive the five screws in. The bezel is in the way of the one on the volume side, so tilt the key a little there.
+   That is why the screws have a hex socket. The heads must not stand out.
 7. Screw the antenna on **before** the board gets power. Sending without one can damage the radio.
 8. Slide the module down onto the Brick until the plug is home. To take it off, push it up by the neck, not by the antenna.
 

@@ -30,7 +30,7 @@ mounts only `ui`, so the program mounts `audio` itself and plays it through SDL2
    tick. The main thread and the callback share one `Mutex<Mixer>`; each holds it for a copy.
 2. `SDL_QueueAudio` from the main loop each tick: single-threaded, but a late tick or clock
    drift between the tick timer and the codec is an audible gap. Rejected.
-3. ALSA directly (`platforms/linux/alsa`): user asked for SDL; SDL already resamples to the
+3. ALSA directly (`platforms/linux/alsa`): SDL was asked for, and it already resamples to the
    codec rate. Rejected.
 
 ## Design

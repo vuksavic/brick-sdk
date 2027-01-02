@@ -21,7 +21,7 @@ sed 's#^\./d9 #./myapp #' d9/sdl/launch.sh > myapp/launch.sh && chmod +x myapp/l
 make -C myapp pak && adb push myapp/MyApp.pak /mnt/SDCARD/Tools/tg5040/
 ```
 
-Leave Tools and enter it again, and MyApp is in the list. Then edit `myapp/main.c`. It uses two files:
+Leave Tools and enter it again, and MyApp is in the list. Then edit `myapp/main.c`. It uses three files:
 
 | File | What it gives you |
 |---|---|
@@ -47,7 +47,7 @@ the toolchain image in the `Makefile`.
 ## What works on the device
 
 - **D9** (`d9/`): phone-keypad typing on the D-pad, as an SDL2 app and a PocketJS app.
-- **Notepad** (`notepad/`), MeshCore (`meshcore/`) and Terminal (`terminal/`): three complete SDL2 apps that use it.
+- **Notepad** (`notepad/`), **MeshCore** (`meshcore/`) and **Terminal** (`terminal/`): three complete SDL2 apps that use it.
 - **SDL2 hello-world** (`hello/`): cross-built C, logs SDL/display/input facts.
 - **Screen mirroring** (`screen/`): Brick screen to the laptop over USB, hardware H.264, ~60 fps.
 - **PocketJS port** (upstream PR
@@ -107,7 +107,7 @@ Override the paths with `POCKETJS_DIR` and `POCKET_APPLETS_DIR`.
 Paks land in `/mnt/SDCARD/Tools/tg5040/` and show up under NextUI Tools. Each pak writes
 `log.txt` into its own folder.
 
-### SDL2 hello-world
+### SDL2 apps
 
 ```sh
 cd hello && make pak && adb push Hello.pak /mnt/SDCARD/Tools/tg5040/

@@ -1,8 +1,5 @@
 # PocketJS GPU Rendering on the Brick via SDL2 Implementation Plan
 
-AI agents: follow the `superpowers:subagent-driven-development` skill (preferred) or `superpowers:executing-plans`,
-one task at a time. Tick each box when its step is done.
-
 **Goal:** `pocket-trimui-brick` renders through PocketJS's GLES2 renderer in an SDL2 window on the Brick, at about 60 fps, with step 1's CPU path kept behind `--cpu`.
 
 **Architecture:** A new `src/sdl.rs` in `programs/trimui-brick` opens a fullscreen GLES 2.0 SDL window and adapts it to `pocket_gles2::Renderer` (`ContextAccess`) and to `DisplayOutput` (flush = `SDL_GL_SwapWindow`), following `programs/rg-ds-plus/src/gpu.rs` without its GBM/KMS half. Input stays on evdev. The program links `SDL2` and `GLESv2`; the cross build links against copies pulled from the Brick.

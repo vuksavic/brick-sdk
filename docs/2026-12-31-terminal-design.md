@@ -1,7 +1,7 @@
 # Terminal: a shell and SSH client for the Brick, typed with D9
 
 Status: approved 2026-12-31, with GohuFont 8 in place of 11 and 14. Device facts: `../NOTES.md`. Plan:
-`2026-12-31-terminal-plan.md`. "My call" marks what the user approved but did not ask for.
+`2026-12-31-terminal-plan.md`.
 
 ## Intent
 
@@ -50,10 +50,9 @@ Everything is drawn at 1024x768. With Monaco 9 at double size a character is 12x
 
 - **The keypad covers the lower part and the terminal keeps its size.** The view moves so the cursor's row stays in
   sight. Programs never see a resize when the keypad comes and goes, and `btop`, which wants 80x24, keeps running.
-  My call.
 - The app opens with the keypad shown. Hidden, the terminal has the whole screen, with nothing else on it.
 - The app's own parts are neutral grays, as in every app here. The colours that programs send are shown as sent,
-  because in `btop` and `ls` they carry meaning. My call.
+  because in `btop` and `ls` they have a meaning.
 - The cursor is a filled block. It is the one bright element.
 
 ## Typing
@@ -65,8 +64,7 @@ D9 itself does not change. Its characters go to the program as soon as they are 
   cursor. While a program asks for a password with the echo turned off, a dot stands in for it.
 - Delete removes a letter that has not been sent yet, and otherwise sends a backspace.
 
-D9 has no Ctrl, Esc or Tab, so holding Start, which already turns the D-pad into arrow keys, gives the rest. The
-layout is my call:
+D9 has no Ctrl, Esc or Tab, so holding Start, which already turns the D-pad into arrow keys, gives the rest:
 
 | Button | Keypad shown | Start held | Keypad hidden |
 |---|---|---|---|

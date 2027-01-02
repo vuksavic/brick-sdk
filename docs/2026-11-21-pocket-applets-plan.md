@@ -1,7 +1,5 @@
 # Pocket Applets (HN, GitHub) on the Brick Implementation Plan
 
-AI agents: follow the `superpowers:executing-plans` skill, one task at a time. Tick each box when its step is done.
-
 **Goal:** Tools → Hacker News and Tools → GitHub run the official applets on the Brick.
 
 **Architecture:** Same program, second host contract (960x544 panel, letterboxed); a worker domain with an HTTPS `Exchange`; applets compiled by their own Pocket Shell CLI against our PocketJS and unpacked to `.pkb`.

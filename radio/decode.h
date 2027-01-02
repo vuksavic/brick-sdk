@@ -120,7 +120,8 @@ static int child_record(child *c, char *kind, uint8_t *data) {
     return n;
 }
 
-// Whether to start a child that is gone again: not in a hurry, and not for ever when it never stays.
+// Whether to start a child that is gone again: at most once a second, and no more when it was gone within 5 s four
+// times in a row.
 enum { WAIT, AGAIN, GIVE_UP };
 static int child_again(child *c, unsigned now_ms) {
     if (c->quick > 3 || now_ms - c->again < 1000) return WAIT;

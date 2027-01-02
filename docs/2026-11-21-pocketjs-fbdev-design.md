@@ -1,6 +1,6 @@
 # PocketJS on the TrimUI Brick, step 1: CPU rendering on fbdev
 
-Status: draft for approval (2026-11-21). Facts referenced here are in `../NOTES.md`.
+Status: done 2026-11-21. Facts referenced here are in `../NOTES.md`.
 
 ## Intent
 
@@ -39,7 +39,7 @@ step and is out of scope here.
    generic program into a Brick-only one.
 3. **New `programs/trimui-brick`, copied from linux-kms** (~305 lines), with its own key
    table via `Evdev::set_keymap` and a Menu-to-quit, mirroring how `programs/rg-ds-plus`
-   carries its own table. **Picked** (my call): it's the repo's per-device pattern, and the
+   carries its own table. **Picked**: it's the repo's per-device pattern, and the
    later GPU step becomes a change to this same program instead of a second port.
 
 ## Design

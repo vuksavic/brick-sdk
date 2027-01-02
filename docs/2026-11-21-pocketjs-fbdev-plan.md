@@ -1,8 +1,5 @@
 # PocketJS on the TrimUI Brick (fbdev, CPU) Implementation Plan
 
-AI agents: follow the `superpowers:subagent-driven-development` skill (preferred) or `superpowers:executing-plans`,
-one task at a time. Tick each box when its step is done.
-
 **Goal:** A PocketJS app runs full-screen on the Brick from NextUI's Tools menu, driven by the Brick's buttons, and Menu returns to NextUI.
 
 **Architecture:** New program `programs/trimui-brick` in our PocketJS clone, copied from `programs/linux-kms` and trimmed to fbdev + evdev, with a Brick key table and a Menu-to-quit input wrapper. A small product app (`programs/trimui-brick/hello`) is compiled against the Brick host contract. A shell script cross-builds both and assembles a NextUI pak deployed over adb.

@@ -1,8 +1,5 @@
 # Terminal Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
-> Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** `Terminal.pak`, a terminal for the Brick typed with D9, with `ssh`, `tmux`, `btop` and `pfetch`.
 
 **Architecture:** One SDL2 program around `libvterm`. Headers hold the logic and are tested on the laptop, `main.c` draws.
@@ -93,6 +90,6 @@ returning NULL or the reason.
 ### Task 7: Pak and Brick
 
 - [ ] `launch.sh`, `etc/ssh_config`, `make pak` with licences, `adb push`, checksums.
-- [ ] The design's checks on the Brick that can be done over `adb`; the rest is listed for the user.
+- [ ] The design's checks on the Brick that can be done over `adb`; the rest is listed, to check by hand.
 - [ ] `terminal/README.md`, `README.md`, `NOTES.md`, commit `docs(terminal): add the readme`
 - [ ] Review of the whole branch against the design, fixes, final push.

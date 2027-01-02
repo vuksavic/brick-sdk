@@ -1,7 +1,5 @@
 # PocketJS Audio on the Brick via SDL2 Implementation Plan
 
-AI agents: follow the `superpowers:executing-plans` skill, one task at a time. Tick each box when its step is done.
-
 **Goal:** `globalThis.audio` (`audio.pcm` playback) on the Brick through SDL2 audio; the hello app beeps per button.
 
 **Architecture:** A pure `Mixer` (slots, rings, upsample, events) behind `Arc<Mutex<_>>`, pulled by an SDL audio callback and driven by JS ops mounted by a `Guest` wrapper around `RquickjsGuest`.

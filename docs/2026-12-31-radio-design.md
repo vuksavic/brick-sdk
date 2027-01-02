@@ -10,7 +10,7 @@ which devices are sending nearby, including the ones it can't name. The receiver
 the dongle reaches and plays what it hears.
 
 The first idea was to port SDR++. That needs a new SDL2 backend and a reworked interface, because SDR++
-expects a mouse and a large screen. The user chose to build our own.
+expects a mouse and a large screen. We build our own instead.
 
 ## Goals
 
@@ -30,7 +30,7 @@ expects a mouse and a large screen. The user chose to build our own.
 
 ## Approaches
 
-1. **One app, two views (picked by the user).** The app reads the dongle, draws, finds bursts and
+1. **One app, two views (picked).** The app reads the dongle, draws, finds bursts and
    plays sound. `rtl_433` runs unmodified as a child process and gets the samples on stdin. One button
    goes from a burst to listening on its frequency.
 2. Two apps sharing a header. Each is simpler, but going from a signal to listening means quitting one

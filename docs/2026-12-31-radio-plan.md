@@ -1,8 +1,5 @@
 # Radio Implementation Plan
 
-AI agents: follow the `superpowers:executing-plans` skill or `superpowers:subagent-driven-development`, one task at
-a time. Tick each box when its step is done.
-
 **Goal:** `Radio.pak`, one Brick app that shows who is sending on 433 MHz and is also a general receiver, for the
 RTL-SDR Blog V3 and V4.
 
@@ -27,7 +24,7 @@ runs on the laptop, with the V3 or with a raw file in its place.
 - Gray only, from `d9/sdl/screen.h`. Typing only through D9. Screen texts exactly as in the spec.
 - Files go to the folder given as the first argument, `/mnt/SDCARD/Radio` on the Brick.
 - `make test` builds with `-Wall -Wextra -Werror -fsanitize=address,undefined`, like the other apps.
-- Commits: Conventional Commits, all lower case, on the branch `feat/radio`. No Claude attribution.
+- Commits: Conventional Commits, all lower case, on the branch `feat/radio`.
 - Tasks 1 to 8 need no Brick. Cross-building needs Docker: `sudo systemctl start docker`.
 
 ## Review Focus
