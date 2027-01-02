@@ -23,7 +23,8 @@ static map_point *map_points;
 static map_line *map_lines;
 static map_town *map_towns;
 static int map_points_n, map_lines_n, map_towns_n;
-static int map_area[4]; // south, west, north, east of the fine layer
+static unsigned char map_cells[1800][3600]; // tenths of a degree, 1 where there is a fine layer
+static int map_areas_n;
 
 static int map_east(int from, int to) { // the short way, also across the date line
     long long d = (long long)to - from;
@@ -96,7 +97,10 @@ static int map_read_line(const char *s) {
     s += 2;
     if (kind == 'a') {
         if (!map_pair(&s, &p) || !map_pair(&s, &q)) return 0;
-        map_area[0] = p.lat, map_area[1] = p.lon, map_area[2] = q.lat, map_area[3] = q.lon;
+        for (int i = 0; i < 1800; i++) // the cells whose middle is inside
+            for (int j = 0, lat = i * 100000 - 89950000; lat > p.lat && lat < q.lat && j < 3600; j++)
+                if (j * 100000 - 179950000 > p.lon && j * 100000 - 179950000 < q.lon) map_cells[i][j] = 1;
+        map_areas_n++;
         return 1;
     }
     if (kind == 't' || kind == 'T') {
@@ -131,8 +135,8 @@ static int map_read(const char *file) {
     char *line = NULL;
     size_t room = 0;
     int bad = 0;
-    map_points_n = map_lines_n = map_towns_n = 0;
-    memset(map_area, 0, sizeof map_area);
+    map_points_n = map_lines_n = map_towns_n = map_areas_n = 0;
+    memset(map_cells, 0, sizeof map_cells);
     FILE *f = fopen(file, "r");
     if (!f) return -1;
     while (getline(&line, &room, f) > 0) {
@@ -145,7 +149,10 @@ static int map_read(const char *file) {
 }
 
 // The fine layer covers this, so the coarse one is not needed.
-static int map_fine(int lat, int lon) { return lat > map_area[0] && lat < map_area[2] && lon > map_area[1] && lon < map_area[3]; }
+static int map_fine(int lat, int lon) {
+    int i = (lat + 90000000) / 100000, j = (lon + 180000000) / 100000;
+    return map_cells[i < 1800 ? i : 1799][j < 3600 ? j : 3599];
+}
 
 // ---- the contacts
 

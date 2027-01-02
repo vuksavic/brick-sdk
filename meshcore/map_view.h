@@ -249,7 +249,7 @@ static void draw_map(void) {
     x = map_tag(taken, &n, x, "heard", line);
     sprintf(line, "%d", noise);
     if (noise) map_tag(taken, &n, x, "noise", line);
-    if (map_area[0] != map_area[2]) { // the fine layer is theirs
+    if (map_areas_n) { // the fine layer is theirs
         int w = map_wide("© OpenStreetMap");
         map_fill(MAP_W - w - 10, MAP_H - 18, w + 10, 18, 0);
         map_text(MAP_W - w - 6, MAP_H - TTF_FontHeight(map_font) - 4, M_TOWN, "© OpenStreetMap");
@@ -313,10 +313,13 @@ static void draw_map(void) {
     }
 
     // towns where there is room left, the large ones first as in the file
-    int fine = look.km <= MAP_DETAIL;
+    int fine = look.km <= MAP_DETAIL, low[2], high[2];
+    map_back(&look, 0, MAP_H, &low[0], &low[1]);
+    map_back(&look, MAP_W, 0, &high[0], &high[1]);
     for (int coarse = fine ? 0 : 1; coarse < 2; coarse++)
         for (int i = 0, names = 0; i < map_towns_n && names < 30; i++) {
             const map_town *t = &map_towns[i];
+            if (t->lat < low[0] || t->lat > high[0] || (low[1] < high[1] && (t->lon < low[1] || t->lon > high[1]))) continue;
             if ((t->kind == 'T') != coarse || (fine && coarse && map_fine(t->lat, t->lon))) continue;
             map_xy(&look, t->lat, t->lon, &x, &y);
             if (!map_seen(x, y)) continue;

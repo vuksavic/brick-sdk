@@ -113,6 +113,8 @@ With no positions at all it says so, and how to set your own: Start → Radio �
 `meshcore/map.py LAT LON [KM]` runs on the laptop with plain Python and writes `map.txt`, which goes to
 `/mnt/SDCARD/MeshCore/`. KM is how far the fine layer reaches from the middle, 50 at most. The coarse one reaches 500 km,
 or as far as a fourth number says: `./map.py 50 15 0 2500` is all of Europe, with no fine layer.
+Country files from Geofabrik as further arguments give the fine layer of whole countries, with bends under 50 m dropped. The
+public server refuses that much: it cut us off after 11 squares of one degree.
 
 ```
 # © OpenStreetMap contributors, ODbL. Coarse layer: Natural Earth, public domain.

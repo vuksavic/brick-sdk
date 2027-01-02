@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
 """Makes map.txt, the outlines under the map of the MeshCore app.
 
-    ./map.py LAT LON [KM [WIDE]]     e.g. ./map.py 47.60 -122.33 30
-    ./map.py 50 15 0 2500            all of Europe, without the fine layer
+    ./map.py LAT LON [KM [WIDE]]           e.g. ./map.py 47.60 -122.33 30
+    ./map.py 50 15 0 2500                  all of Europe, without the fine layer
+    ./map.py 50 15 0 2500 FILE.osm.pbf...  Europe, and the fine layer for whole countries
     ./map.py --test
 
 Two layers go into it: OpenStreetMap for KM around the middle (30 if left out, 50 at most, 0 for none), and Natural
-Earth for WIDE km around (500 if left out, 3000 at most). The area of the first goes to overpass-api.de, a public OpenStreetMap server. Natural Earth comes whole from GitHub.
+Earth for WIDE km around (500 if left out, 3000 at most). The area of the first goes to overpass-api.de, a public
+OpenStreetMap server. Natural Earth comes whole from GitHub.
+For more than 50 km, get the files of the countries from https://download.geofabrik.de, and `pip install osmium`.
+The public server turns away who asks it for that much.
 Copy the file to /mnt/SDCARD/MeshCore/. It shows where you are, so think before you share it.
 """
+import gzip
 import json
 import math
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -38,9 +45,48 @@ def inside(p, b):
 
 
 def fetch(url, data=None):
-    ask = urllib.request.Request(url, data, {'User-Agent': 'map-extract/1.0'})
-    with urllib.request.urlopen(ask, timeout=120) as r:
-        return json.load(r)
+    ask = urllib.request.Request(url, data, {'User-Agent': 'map-extract/1.0', 'Accept-Encoding': 'gzip'})
+    for wait in (30, 60, 0):
+        try:
+            with urllib.request.urlopen(ask, timeout=120) as r:
+                raw = r.read()
+                got = json.loads(gzip.decompress(raw) if r.headers.get('Content-Encoding') == 'gzip' else raw)
+            if 'remark' not in got or not wait:  # with one, the server ran out of time or memory and sent a part
+                return got
+        except (OSError, EOFError, ValueError) as e:  # 429 and 504: the server is busy
+            if not wait or isinstance(e, urllib.error.HTTPError) and e.code not in (429, 502, 503, 504):
+                raise
+        time.sleep(wait)
+
+
+def around(b):
+    got = fetch(OVERPASS, urllib.parse.urlencode({'data': QUERY.format(','.join(f'{x:.5f}' for x in b))}).encode())
+    if 'remark' in got:
+        sys.exit('OpenStreetMap: ' + got['remark'])
+    return got['elements']
+
+
+def country(file):
+    """What QUERY asks for, from a file."""
+    import osmium
+    water, lakes = {'lake', 'river', 'reservoir'}, set()
+    for o in osmium.FileProcessor(file, osmium.osm.RELATION).with_filter(osmium.filter.TagFilter(('natural', 'water'))):
+        if o.tags.get('water') in water:
+            lakes |= {m.ref for m in o.members if m.type == 'w'}
+    tags = [('place', v) for v in ('city', 'town', 'village')] + [('highway', v) for v in ('motorway', 'trunk', 'primary')]
+    tags += [('natural', 'coastline'), ('natural', 'water'), ('waterway', 'river')]
+    for only in (osmium.filter.TagFilter(*tags), osmium.filter.IdFilter(lakes)):  # the shores of a lake may have no tags
+        for o in osmium.FileProcessor(file, osmium.osm.NODE | osmium.osm.WAY).with_locations().with_filter(only):
+            if o.is_node():
+                if 'place' in o.tags:
+                    yield {'type': 'node', 'tags': dict(o.tags), 'lat': o.location.lat, 'lon': o.location.lon}
+                continue
+            road = o.tags.get('highway') in ('motorway', 'trunk', 'primary')
+            wet = o.tags.get('natural') == 'coastline' or o.tags.get('waterway') == 'river' or o.tags.get('water') in water
+            if not road and not wet and o.id not in lakes:  # a village can be a way too
+                continue
+            yield {'type': 'way', 'tags': {'highway': ''} if road else {},
+                   'geometry': [{'lat': n.lat, 'lon': n.lon} for n in o.nodes if n.location.valid()]}
 
 
 def join(lines):
@@ -113,23 +159,26 @@ def row(kind, line):
     return kind + ''.join(f' {a:.5f},{b:.5f}' for a, b in line)
 
 
-def fine(elements, b):
+def fine(elements, b, metres):
+    """The lines, and the towns with the large ones first when sorted."""
     water, road, towns = [], [], []
     for e in elements:
         tags = e.get('tags', {})
         if e['type'] == 'node':
-            if tags.get('name'):
+            name = next((tags[k] for k in ('name:en', 'name:sr-Latn', 'int_name', 'name') if tags.get(k)), '')  # in our letters
+            if name.strip():
                 people = tags.get('population', '')
                 towns.append((('city', 'town', 'village').index(tags['place']), -int(people) if people.isdecimal() else 0,
-                              (e['lat'], e['lon']), tags['name']))
+                              (e['lat'], e['lon']), name))
             continue
         for way in [e] if e['type'] == 'way' else e.get('members', []):
             line = [(round(p['lat'], 5), round(p['lon'], 5)) for p in way.get('geometry') or [] if p]
             if len(line) > 1:
                 (road if 'highway' in tags else water).append(line)
+    water, road = (list(dict.fromkeys(tuple(l) for l in lines)) for lines in (water, road))  # some come twice
     water = [l for l in join(water) if size(l) >= 300]
-    lines = [row(k, simpler(part, 25)) for k, all_ in (('w', water), ('r', join(road))) for l in all_ for part in pieces(l, b)]
-    return lines + [town('t', p, name) for _, _, p, name in sorted(towns) if inside(p, b)]
+    lines = [row(k, simpler(part, metres)) for k, all_ in (('w', water), ('r', join(road))) for l in all_ for part in pieces(l, b)]
+    return lines, [t for t in towns if inside(t[2], b)]
 
 
 def coarse(kind, features, b):
@@ -150,6 +199,12 @@ def coarse(kind, features, b):
     return out + [town('T', p, name) for _, _, p, name in sorted(towns)]
 
 
+def covered(rows):
+    """The squares of a fifth of a degree that have something fine in them, as boxes."""
+    at = {(math.floor(float(a) * 5), math.floor(float(b) * 5)) for l in rows for a, b in (p.split(',') for p in l.split()[1:])}
+    return [(a / 5, b / 5, (a + 1) / 5, (b + 1) / 5) for a, b in sorted(at)]
+
+
 def test():
     assert join([[(0, 0), (0, 1)], [(0, 2), (0, 1)], [(5, 5), (6, 6)], [(-1, 0), (0, 0)]]) == \
         [[(-1, 0), (0, 0), (0, 1), (0, 2)], [(5, 5), (6, 6)]]
@@ -162,7 +217,9 @@ def test():
     way = {'type': 'way', 'tags': {'highway': 'primary'}, 'geometry': [{'lat': 1, 'lon': 2}, {'lat': 3, 'lon': 4}]}
     lake = {'type': 'relation', 'tags': {'natural': 'water'}, 'members': [{'type': 'way', 'geometry': way['geometry']}, {'type': 'node'}]}
     place = {'type': 'node', 'lat': 1, 'lon': 2, 'tags': {'place': 'town', 'name': 'A\nb'}}
-    assert fine([way, lake, place], b) == ['w 1.00000,2.00000 3.00000,4.00000', 'r 1.00000,2.00000 3.00000,4.00000', 't 1.00000,2.00000 A b']
+    assert fine([way, lake, place], b, 25) == (['w 1.00000,2.00000 3.00000,4.00000', 'r 1.00000,2.00000 3.00000,4.00000'], [(1, 0, (1, 2), 'A\nb')])
+    assert town('t', (1, 2), 'A\nb') == 't 1.00000,2.00000 A b'
+    assert covered(['r 1.05000,-2.05000 1.10000,-2.10000', 'w 1.20001,2.00001 1.05000,-2.01000']) == [(1, -2.2, 1.2, -2), (1.2, 2, 1.4, 2.2)]
     border = {'geometry': {'type': 'MultiLineString', 'coordinates': [[[2, 1], [4, 3]], [[50, 50], [51, 51]]]}}
     assert coarse('B', [border, {'geometry': None}], b) == ['B 1.00000,2.00000 3.00000,4.00000']
     print('map.py ok')
@@ -171,27 +228,33 @@ def test():
 def main():
     if sys.argv[1:] == ['--test']:
         return test()
+    files = [a for a in sys.argv[1:] if a.endswith('.pbf')]
+    numbers = [a for a in sys.argv[1:] if a not in files]
     try:
-        lat, lon = float(sys.argv[1]), float(sys.argv[2])
-        km = float(sys.argv[3]) if len(sys.argv) > 3 else 30
-        wide = float(sys.argv[4]) if len(sys.argv) > 4 else 500
+        lat, lon, km, wide = [float(x) for x in numbers] + [30, 500][len(numbers) - 2:]
         assert -85 <= lat <= 85 and -180 <= lon <= 180 and (km == 0 or 1 <= km <= 50) and 50 <= wide <= 3000
-    except (IndexError, ValueError, AssertionError):
+    except (ValueError, AssertionError):
         sys.exit(__doc__)
     near, far = box(lat, lon, km), box(lat, lon, wide)
-    out = ['# Natural Earth, public domain.']
-    if km:
-        out = ['# © OpenStreetMap contributors, ODbL. Coarse layer: Natural Earth, public domain.',
-               'a {:.5f},{:.5f} {:.5f},{:.5f}'.format(*near)]
+    out = []
     with ThreadPoolExecutor() as pool:
-        area = ','.join(f'{x:.5f}' for x in near)
-        detail = pool.submit(fetch, OVERPASS, urllib.parse.urlencode({'data': QUERY.format(area)}).encode()) if km else None
         for (name, kind), got in zip(LAYERS.items(), pool.map(lambda n: fetch(EARTH + n + '.geojson'), LAYERS)):
             out += coarse(kind, got['features'], far)
-        got = detail.result() if detail else {'elements': []}
-    if 'remark' in got:  # it ran out of time or memory, and answers with a part
-        sys.exit('OpenStreetMap: ' + got['remark'])
-    out += fine(got['elements'], near)
+    rows, towns, areas = [], [], []
+    for file in files:
+        lines, more = fine(country(file), far, 50)
+        rows += lines
+        towns += more
+        areas += covered(lines)
+        print(f'{file}: {len(lines)} lines, {len(more)} towns', flush=True)
+    if km:
+        lines, more = fine(around(near), near, 25)
+        rows += lines
+        towns += more
+        areas.append(near)
+    out += rows + [town('t', p, name) for _, _, p, name in sorted(set(towns))]
+    head = '# © OpenStreetMap contributors, ODbL. Coarse layer: Natural Earth, public domain.' if areas else '# Natural Earth, public domain.'
+    out = [head] + ['a {:.5f},{:.5f} {:.5f},{:.5f}'.format(*a) for a in sorted(set(areas))] + out
     with open('map.txt', 'w', encoding='utf-8') as f:
         f.write('\n'.join(out) + '\n')
     print(f'map.txt: {len(out)} lines, {sum(l.count(",") for l in out)} points')

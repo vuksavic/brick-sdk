@@ -122,6 +122,8 @@ adb push map.txt /mnt/SDCARD/MeshCore/
 It has towns, rivers, lakes and main roads for 30 km around (a third number changes that, up to 50), and coasts, borders and
 large rivers for 500 km. The area you ask for goes to `overpass-api.de`, a public OpenStreetMap server. The file shows where you
 are, so think before you share it. `./map.py 50 15 0 2500` makes one of all of Europe, without roads, small rivers and villages.
+For roads and villages of whole countries, download their `.osm.pbf` files from [Geofabrik](https://download.geofabrik.de/europe.html),
+`pip install osmium`, and add the files to the command.
 Without a file the map has rings at round distances.
 
 Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, ODbL, and

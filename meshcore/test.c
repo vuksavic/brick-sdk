@@ -739,7 +739,7 @@ static void map_tests(void) {
     char dir[] = "/tmp/meshmapXXXXXX";
     assert(mkdtemp(dir) && !chdir(dir));
     FILE *f = fopen("map.txt", "w");
-    fputs("# a comment\na 47.5,-122.5 47.7,-122.1\nw 47.60000,-122.30000 47.61000,-122.31000 47.62,-122.3\r\nr 47.6,-122.3\nr 47.6,-122.3 91,0\n"
+    fputs("# a comment\na 47.5,-122.5 47.7,-122.1\na -45.1,170 -45,170.1\nw 47.60000,-122.30000 47.61000,-122.31000 47.62,-122.3\r\nr 47.6,-122.3\nr 47.6,-122.3 91,0\n"
           "r 47.6,-122.3 nan,0\nx 1,2 3,4\nt 47.6,-122.33 Town  of Many\nt 47.6,-122.33\nw 1,2 3\nT 1,2 \377\nB 1,2 3,4", f);
     for (int i = 0; i < 9000; i++) fputc(' ', f);
     fputs("\n\n", f);
@@ -749,7 +749,8 @@ static void map_tests(void) {
     assert(map_lines[0].kind == 'w' && map_lines[0].n == 3 && map_lines[1].kind == 'B' && map_points[map_lines[1].first + 1].lon == 4000000);
     assert(map_lines[0].south == 47600000 && map_lines[0].north == 47620000 && map_lines[0].west == -122310000 && map_lines[0].east == -122300000);
     assert(!strcmp(map_towns[0].name, "Town  of Many") && map_towns[0].lat == 47600000);
-    assert(map_fine(47600000, -122300000) && !map_fine(47800000, -122300000));
+    assert(map_fine(47600000, -122300000) && !map_fine(47800000, -122300000) && map_fine(-45050000, 170050000) && !map_fine(0, 0) && map_areas_n == 2);
+    assert(!map_fine(90000000, 180000000) && !map_fine(-90000000, -180000000));
     assert(map_read("map.txt") == 6 && map_lines_n == 2); // again: not twice
     assert(!unlink("map.txt") && !rmdir(dir));
     assert(map_read("none.txt") == -1 && !map_lines_n && !map_towns_n && !map_fine(47600000, -122300000));
