@@ -20,6 +20,7 @@ export class D9 {
   key = 5; // aimed key, index into KEYS; 5 at rest
   page = 0; // symbol keys: which four are on the buttons
   shift = false; // next letter is a capital
+  private hold: "up" | "down" | "spent" = "up"; // L2: all letters are capitals while it is down. When it is spent, shift ends with it
   pending = -1; // multi-tap: index into KEYS[key], -1 when none
   text = "";
   cursor = 0; // typing and deleting happen before text[cursor]
@@ -39,6 +40,10 @@ export class D9 {
   step(buttons: number, nowMs: number): void {
     const pressed = buttons & ~this.held;
     this.held = buttons;
+    if (this.hold !== "up" && !(buttons & B.L2)) {
+      if (this.hold === "spent") this.shift = false;
+      this.hold = "up";
+    }
     const keys = !!(buttons & B.ST); // Start turns the D-pad into cursor keys
     this.aim(keys ? 0 : buttons, nowMs);
     if (this.pending >= 0 && nowMs - this.pendingMs >= MULTI_MS) this.pending = -1;
@@ -108,7 +113,10 @@ export class D9 {
         if (this.key >= STAR) this.page = (this.page + 1) % (k.length / 4);
         else this.add(k[k.length - 1]);
         break;
-      case B.L2: this.shift = !this.shift; break;
+      case B.L2:
+        this.hold = this.shift ? "spent" : "down"; // a second tap takes shift back
+        this.shift = true;
+        break;
       case B.R2: this.add(" "); break;
       case B.SEL: this.multi = !this.multi; break;
     }
@@ -153,8 +161,9 @@ export class D9 {
     if (this.text.length === MAX) return false;
     if (this.shift && c.toUpperCase() !== c) {
       c = c.toUpperCase();
-      this.shift = false; // only a letter uses shift up
+      if (this.hold === "up") this.shift = false; // only a letter uses shift up
     }
+    if (this.hold !== "up") this.hold = "spent";
     this.splice(0, c);
     return true;
   }

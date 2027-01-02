@@ -24,6 +24,7 @@ typedef struct {
     int key;     // aimed key, index into D9_KEYS; 5 at rest
     int page;    // symbol keys: which four are on the buttons
     int shift;   // next letter is a capital
+    enum { D9_UP, D9_DOWN, D9_SPENT } hold; // L2: all letters are capitals while it is down. When it is spent, shift ends with it
     int pending; // multi-tap: index into D9_KEYS[key], -1 when none
     int len;
     int cursor;  // typing and deleting happen before text[cursor]
@@ -55,8 +56,9 @@ static int d9_add(d9 *s, char c) {
     if (s->len == D9_MAX) return 0;
     if (s->shift && d9_upper(c) != c) {
         c = d9_upper(c);
-        s->shift = 0; // only a letter uses shift up
+        if (!s->hold) s->shift = 0; // only a letter uses shift up
     }
+    if (s->hold) s->hold = D9_SPENT;
     char *at = s->text + s->cursor++;
     memmove(at + 1, at, strlen(at) + 1);
     *at = c;
@@ -167,7 +169,10 @@ static void d9_press(d9 *s, unsigned button, unsigned now) {
         if (s->key >= D9_STAR) s->page = (s->page + 1) % (n / 4);
         else d9_add(s, k[n - 1]);
         break;
-    case D9_L2: s->shift = !s->shift; break;
+    case D9_L2:
+        s->hold = s->shift ? D9_SPENT : D9_DOWN; // a second tap takes shift back
+        s->shift = 1;
+        break;
     case D9_R2: d9_add(s, ' '); break;
     case D9_SEL: s->multi = !s->multi; break;
     }
@@ -178,6 +183,10 @@ static void d9_step(d9 *s, unsigned buttons, unsigned now_ms) {
     unsigned pressed = buttons & ~s->held;
     int keys = !!(buttons & D9_ST); // Start turns the D-pad into cursor keys
     s->held = buttons;
+    if (s->hold && !(buttons & D9_L2)) {
+        if (s->hold == D9_SPENT) s->shift = 0;
+        s->hold = D9_UP;
+    }
     d9_aim(s, keys ? 0 : buttons, now_ms);
     if (s->pending >= 0 && now_ms - s->pending_ms >= D9_MULTI_MS) s->pending = -1;
     if (!(buttons & s->repeat) || (!keys && s->repeat < D9_Y)) s->repeat = 0;

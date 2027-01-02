@@ -29,7 +29,7 @@ readFileSync(`${import.meta.dir}/../cases.txt`, "utf8").split("\n").forEach((lin
   cases++;
   test(`line ${i + 1}: ${m[1]} ${m[2]}`, () => expect(play(m[1] === "multi", m[2])).toBe(m[3].replaceAll("\\n", "\n")));
 });
-test("all cases were read", () => expect(cases).toBe(126));
+test("all cases were read", () => expect(cases).toBe(134));
 
 test("held L1 on the first step does not delete", () => {
   const d9 = new D9();
