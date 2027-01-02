@@ -111,6 +111,13 @@ static void greet(void) {
     uint8_t region[48] = {28, '#', 'n', 'l'};
     says(region, 48);
     assert(event() == MESH_NOTHING && !strcmp(m.region, "#nl"));
+    assert(m.adding == -1 && m.gps == -1);
+    hears("\73", 1);
+    says("\31\3\2", 3); // people, and make room; from direct reach and one repeater away
+    assert(event() == MESH_NOTHING && m.adding == 3 && m.add_hops == 2);
+    hears("\50", 1);
+    says("\25gps:1", 6);
+    assert(event() == MESH_NOTHING && m.gps == 1);
     assert(event() == MESH_NOTHING);
 }
 
@@ -280,6 +287,19 @@ static void radio_tests(void) {
 
     // back again, then unplugged
     greet();
+    m.todo = MESH_ADDING | MESH_VALUES; // a radio that knows neither, or has no GPS
+    assert(event() == MESH_NOTHING);
+    hears("\73", 1);
+    says("\1\1", 2);
+    assert(event() == MESH_NOTHING && m.adding == -1);
+    hears("\50", 1);
+    says("\25xgps:1", 7);
+    assert(event() == MESH_NOTHING && m.gps == -1);
+    m.todo = MESH_VALUES;
+    assert(event() == MESH_NOTHING);
+    hears("\50", 1);
+    says("\25x:1,gps:0", 10);
+    assert(event() == MESH_NOTHING && m.gps == 0);
     close(radio);
     assert(event() == MESH_LOST && m.fd < 0);
 
@@ -610,6 +630,39 @@ static void reply_tests(void) {
     rows_n = 0;
     stats_rows((const uint8_t *)"\30\1\x90\xff\x98\x80\0\0\0\0\0\0\0\0", 14); // just switched on
     shows(1, "Last signal", "none yet");
+
+    // whom the radio adds by itself: everyone, or some kinds
+    assert(kinds_added(0, 0) == 0x1e && kinds_added(0, 1) == 0x1e && kinds_added(1, 0) == 0 && kinds_added(1, 5) == 4);
+    assert(!strcmp(kinds_text(0x1e), "everyone") && !strcmp(kinds_text(0), "nobody") && !strcmp(kinds_text(2), "people"));
+    assert(!strcmp(kinds_text(2 | 8), "people, rooms"));
+
+    // what one person may read: without the battery there is no answer at all
+    assert(!strcmp(may_read(0), "nothing") && !strcmp(may_read(1), "battery") && !strcmp(may_read(3), "battery, position"));
+    assert(!strcmp(may_read(5), "battery, sensors") && !strcmp(may_read(7), "everything") && !strcmp(may_read(6), "nothing"));
+    assert(may_read_next(0) == 1 && may_read_next(1) == 3 && may_read_next(3) == 5 && may_read_next(5) == 7 && may_read_next(7) == 0);
+    assert(may_read_next(6) == 1);
+
+    // where the radio may pass on messages
+    uint8_t may[17] = {26};
+    mesh_put32(may + 1, 433000), mesh_put32(may + 5, 433000), mesh_put32(may + 9, 869400), mesh_put32(may + 13, 869650);
+    assert(may_repeat(may, 17, 433000, out) && may_repeat(may, 17, 869618, out) && !may_repeat(may, 17, 433001, out));
+    assert(!strcmp(out, "433, 869.4-869.65 MHz"));
+    assert(!may_repeat(may, 16, 869618, out) && !strcmp(out, "433 MHz")); // cut short
+    assert(!may_repeat(may, 1, 433000, out) && !*out);
+
+    // what it answers to a command
+    rows_n = 0;
+    said_rows("> off");
+    shows(0, "", "> off");
+    rows_n = 0;
+    said_rows("one two three four five six seven eight nine ten eleven twelve\nthirteen");
+    assert(rows_n == 3);
+    shows(0, "", "one two three four five six seven eight nine ten eleven ");
+    shows(1, "", "twelve");
+    shows(2, "", "thirteen");
+    rows_n = 0;
+    said_rows("");
+    shows(0, "It said nothing", "");
 
     assert(!strcmp(distance(44800000, 20450000, 44800000, 20463000, out), "1.0 km E"));
     assert(!strcmp(distance(44800000, 20450000, 44801000, 20450000, out), "110 m N"));

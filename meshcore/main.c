@@ -402,7 +402,9 @@ static void happened(const mesh_event *e, unsigned now) {
         break;
     case MESH_LOST:
         printf("radio lost\n");
+        if (ordered == LISTEN || ordered == REPLY) row_add("The radio is gone", "");
         ordered = NONE;
+        then_n = 0;
         if (waiting.code) waiting.code = 0, row_add("The radio is gone", "");
         // fall through
     case MESH_REFUSED:

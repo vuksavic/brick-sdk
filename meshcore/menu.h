@@ -2,15 +2,16 @@
 // Part of main.c, which has the chats on screen and everything else.
 // A page is made again from scratch whenever it is drawn or pressed, so it always shows what is true now.
 
-enum page { MAIN, OPTIONS, RADIO, PRESETS, NODES, QUICK, CALL, FOUND, NEARBY, HEARD, LINKS, COMMANDS, ANSWER, PACKETS, CONFIRM };
+enum page { MAIN, OPTIONS, RADIO, PRESETS, NODES, QUICK, CALL, FOUND, NEARBY, HEARD, LINKS, COMMANDS, ANSWER, PACKETS, CONFIRM, ADDING };
 
 // What a row does when it is picked. NONE is only there to read.
 enum act { NONE, OPEN_PAGE, ANNOUNCE, ASK_SEARCH, ASK_CHANNEL, LOOK_NEARBY, LIGHTS, BRIGHT, // the main menu
-           NOTIFY, ASK_REGION, ASK_ALIAS, SAVE_LINK, REMOVE, SHARE, FIND_PATH, FORGET_PATH, TRACE, SENSORS, STATUS, ASK_PASSWORD, // a chat
+           NOTIFY, ASK_REGION, ASK_ALIAS, SAVE_LINK, REMOVE, SHARE, FIND_PATH, FORGET_PATH, TRACE, SENSORS, STATUS, ASK_PASSWORD, FAVOURITE, MAY_READ, // a chat
            ASK_COMMAND, COMMAND, CALL_NAME, QUICK_ONE, ASK_QUICK, OPEN_FOUND, OPEN_NODE, ADD_NEAR, ADD_HEARD, ADD_LINK, ADD_CHAT_LINK,
            ASK_NAME, PRESET, ASK_TUNING, ASK_POWER, ASK_MESH_REGION, ASK_PLACE, MANUAL, SHARE_PLACE, PATH_SIZE, LISTEN, // the radio
+           REPEAT, ADD_KIND, ASK_HOPS, TWICE, GPS, ASK_GPS, READERS, ASK_ORDER, RESTART,
            YES, NO,
-           ASK_SECRET, SET_RADIO, REFRESH, REFETCH, NOISE, NODE }; // not in any row
+           ASK_SECRET, SET_RADIO, REFRESH, REFETCH, NOISE, NODE, FLAGS, CARD, RANGES, REPLY }; // not in any row
 
 typedef struct {
     char name[48], value[200];
@@ -32,7 +33,9 @@ static char new_channel[33];    // the name of the channel whose key is being as
 
 static enum act ordered;        // what the radio is doing for us
 static char ordered_done[80];   // what to say when it is done
-static int path_size_next = -1; // a preset's second half
+static uint8_t then[5];         // the command after it, for a setting that takes two
+static int then_n;
+static int flags_mask, flags_new; // what FLAGS changes about a contact
 
 // A question to another node, which answers over the mesh, or not at all.
 static struct {
@@ -72,6 +75,8 @@ static const char *const COMMAND_LIST[][2] = {
     {"Version", "ver"}, {"Name", "get name"}, {"Clock", "clock"}, {"Set its clock", "clock sync"}, {"Neighbours", "neighbors"},
     {"Radio settings", "get radio"}, {"Power", "get tx"}, {"Does it pass on messages", "get repeat"}, {"Pass on messages", "set repeat on"},
     {"Stop passing on messages", "set repeat off"}, {"Announce itself", "advert"}, {"Clear its counters", "clear stats"}, {"Restart", "reboot"}};
+
+static const char *const READER_NAMES[] = {"nobody", "chosen people", "everyone", "?"};
 
 static const char *const KIND_NAMES[5] = {"", "person", "repeater", "room", "sensor"};
 static const char *kind_name(int kind) { return KIND_NAMES[kind > 0 && kind < 5 ? kind : 0]; }
@@ -160,6 +165,10 @@ static void fill_options(const chat *c) {
         add(REMOVE, 0, "Remove this channel", "");
     } else if (c->known) {
         add(SENSORS, 0, "Ask for battery and sensors", "");
+        int flags = c->card[CARD_FLAGS], chosen = 0;
+        for (int i = 0; i < 6; i += 2) chosen |= (radio.telemetry >> i & 3) == 1;
+        add(FAVOURITE, 0, "Favourite", flags & 1 ? "yes" : "no");
+        if (c->kind == 1 && chosen) add(MAY_READ, 0, "May read of mine", "%s", may_read(flags >> 1));
         add(NONE, 0, "Last heard", "%s", last_heard(c->card, (uint32_t)time(NULL)));
         distance(radio.lat, radio.lon, number(c->card + CARD_LAT, 4), number(c->card + CARD_LON, 4), to);
         if (*to) add(NONE, 0, "Distance", "%s", to);
@@ -182,16 +191,26 @@ static void fill_radio(void) {
     add(OPEN_PAGE, PRESETS, "Frequency", "%.3f MHz, SF%d, %g kHz, CR%d", radio.freq / 1e3, radio.sf, radio.bw / 1e3, radio.cr);
     add(ASK_POWER, 0, "Power", "%d of %d dBm", radio.power, radio.power_max);
     add(ASK_MESH_REGION, 0, "Messages stay in the region", "%s", *radio.region ? radio.region : "everywhere");
-    add(MANUAL, 0, "Add people who announce themselves", radio.manual & 1 ? "no" : "yes");
+    if (radio.version >= 9) add(REPEAT, 0, "Pass on the messages of others", radio.repeat ? "yes" : "no");
+    if (radio.adding < 0) add(MANUAL, 0, "Add people who announce themselves", radio.manual & 1 ? "no" : "yes");
+    else add(OPEN_PAGE, ADDING, "Add who announces themselves", "%s", kinds_text(kinds_added(radio.manual, radio.adding)));
+    add(TWICE, 0, "Send receipts twice", radio.acks ? "yes" : "no");
     if (radio.version >= 10) add(PATH_SIZE, 0, "Bytes per repeater in a path", "%d", radio.path_mode + 1);
     if (radio.lat || radio.lon) snprintf(to, sizeof to, "%.4f, %.4f", radio.lat / 1e6, radio.lon / 1e6);
     else strcpy(to, "not set");
     add(ASK_PLACE, 0, "Position", "%s", to);
     add(SHARE_PLACE, 0, "Announce the position too", radio.share_place ? "yes" : "no");
+    if (radio.gps >= 0) add(GPS, 0, "GPS", radio.gps ? "on" : "off");
+    if (radio.gps >= 0) add(ASK_GPS, 0, "How often the GPS looks", "");
+    add(READERS, 0, "Who may read my battery", "%s", READER_NAMES[radio.telemetry & 3]);
+    add(READERS, 2, "Who may read my position", "%s", READER_NAMES[radio.telemetry >> 2 & 3]);
+    add(READERS, 4, "Who may read my sensors", "%s", READER_NAMES[radio.telemetry >> 4 & 3]);
     add(LISTEN, 0, "What it hears", "");
     add(NONE, 0, "Battery", "%.2f V", radio.battery / 1e3);
     if (*radio.model) add(NONE, 0, "Model", "%s", radio.model);
     if (*radio.firmware) add(NONE, 0, "Firmware", "%s", radio.firmware);
+    if (radio.version >= 14) add(ASK_ORDER, 0, "Command for the radio", "");
+    add(RESTART, 0, "Restart the radio", "");
 }
 
 static void fill_found(void) {
@@ -323,6 +342,18 @@ static const char *fill(void) {
         add(NO, 0, "No", "");
         add(YES, 0, "Yes", "");
         return confirm[0];
+    case ADDING: {
+        static const char *const KINDS[] = {"People", "Repeaters", "Rooms", "Sensors"};
+        if (!radio.linked || radio.adding < 0) {
+            add(NONE, 0, "No radio", "");
+            return "Add who announces themselves";
+        }
+        for (int i = 0; i < 4; i++) add(ADD_KIND, 2 << i, KINDS[i], kinds_added(radio.manual, radio.adding) & 2 << i ? "yes" : "no");
+        if (radio.add_hops < 2) add(ASK_HOPS, 0, "From how far", radio.add_hops ? "in direct reach" : "anywhere");
+        else add(ASK_HOPS, 0, "From how far", "over %d repeater%s at most", radio.add_hops - 1, radio.add_hops > 2 ? "s" : "");
+        add(ADD_KIND, 1, "When full, replace the oldest", radio.adding & 1 ? "yes, never a favourite" : "no");
+        return "Add who announces themselves";
+    }
     }
     return "";
 }
@@ -350,7 +381,7 @@ static void draw_page(void) {
         text(big, items[i].act || i == *picked ? WHITE : GREY, 0, 24, y + 2, line);
         TTF_SizeUTF8(small, "0", &each, NULL);
         int room = each ? (460 - w / 2) * 2 / each : 0;
-        if (!*items[i].name) text(small, GREY, 0, 24, y + 4, items[i].value);
+        if (!*items[i].name) text(small, i == *picked ? WHITE : GREY, 0, 24, y + 4, items[i].value);
         else if (*items[i].value && room > 2) text_right(small, i == *picked ? WHITE : GREY, 488, y + 4, (chat_wrap(items[i].value, room, line), line));
     }
     const char *help = pages[depth].page == QUICK ? "A: choose  X: delete  Menu: back" : "A: choose  Menu: back";
@@ -363,6 +394,15 @@ static void draw_question(void) {
     text(small, WHITE, 0, 16, 40, *problem ? problem : hint);
     text_box(&answer, 60, 4);
     keypad(&answer, 214, 32);
+}
+
+static void confirm_first(enum act act, int arg, const char *title, const char *warning) {
+    confirm_act = act;
+    confirm_arg = arg;
+    snprintf(confirm[0], sizeof confirm[0], "%s", title);
+    snprintf(confirm[1], sizeof confirm[1], "%s", warning);
+    page_open(CONFIRM);
+    pages[depth].picked = 1; // on "No"
 }
 
 // ---- the radio and the mesh
@@ -399,12 +439,17 @@ static void ask_node(const chat *c, int answer_code, const void *command, int n,
     page_open(ANSWER);
 }
 
+// Gives the radio a contact as it should be.
+static int set_card(enum act what, const uint8_t card[MESH_CARD], int n, const char *done) {
+    uint8_t f[1 + MESH_CARD] = {9};
+    memcpy(f + 1, card, (size_t)n);
+    return order(what, f, 1 + n, done);
+}
+
 static void add_card(const uint8_t card[MESH_CARD]) {
-    uint8_t f[1 + CARD_LON + 4] = {9};
     char done[80];
-    memcpy(f + 1, card, sizeof f - 1);
     snprintf(done, sizeof done, "Added %.32s%s", (const char *)card + CARD_NAME, card[CARD_KIND] == 1 ? ". They need you in their contacts too" : "");
-    order(REFRESH, f, sizeof f, done);
+    set_card(REFRESH, card, CARD_LON + 4, done); // without the last field: the radio sets the time
 }
 
 static void set_channel(int slot, const char *name, const uint8_t key[16], const char *done) {
@@ -435,9 +480,25 @@ static void add_shared(const shared *l) {
     set_channel(slot, l->name, l->key, done);
 }
 
-static void set_others(int manual, int share_place, const char *done) {
-    uint8_t f[5] = {38, (uint8_t)manual, (uint8_t)radio.telemetry, (uint8_t)share_place, (uint8_t)radio.acks};
+// Changes a contact's flags: reads it first, because the radio may know a newer path than we do.
+static void set_flags(const chat *c, int mask, int flags, const char *done) {
+    flags_mask = mask;
+    flags_new = flags;
+    order_for(c, FLAGS, 30, done);
+}
+
+static void set_others(int manual, int telemetry, int share_place, int acks, const char *done) {
+    uint8_t f[5] = {38, (uint8_t)manual, (uint8_t)telemetry, (uint8_t)share_place, (uint8_t)acks};
     order(REFRESH, f, 5, done);
+}
+
+// Whom the radio adds by itself: bits as in radio.adding.
+static void set_adding(int adding, int hops) {
+    uint8_t f[3] = {58, (uint8_t)adding, (uint8_t)hops};
+    int manual = (adding & 0x1e) == 0x1e ? radio.manual & ~1 : radio.manual | 1;
+    if (!order(REFRESH, f, 3, "Saved") || manual == radio.manual) return;
+    memcpy(then, (uint8_t[]){38, (uint8_t)manual, (uint8_t)radio.telemetry, (uint8_t)radio.share_place, (uint8_t)radio.acks}, 5);
+    then_n = 5;
 }
 
 static void set_path_size(int bytes) {
@@ -445,21 +506,23 @@ static void set_path_size(int bytes) {
     order(REFRESH, f, 3, "Saved");
 }
 
-static void set_tuning(uint32_t khz, uint32_t hz, int sf, int cr, int path) {
+static void set_tuning(uint32_t khz, uint32_t hz, int sf, int cr, int path, int repeat) {
     uint8_t f[12] = {11};
     mesh_put32(f + 1, khz);
     mesh_put32(f + 5, hz);
     f[9] = (uint8_t)sf;
     f[10] = (uint8_t)cr;
-    f[11] = (uint8_t)radio.repeat;
-    path_size_next = path && radio.version >= 10 ? path : -1;
-    if (!order(SET_RADIO, f, radio.version >= 9 ? 12 : 11, "Saved")) path_size_next = -1;
+    f[11] = (uint8_t)repeat;
+    if (!order(SET_RADIO, f, radio.version >= 9 ? 12 : 11, "Saved") || !path || radio.version < 10) return;
+    memcpy(then, (uint8_t[]){61, 0, (uint8_t)(path - 1)}, 3);
+    then_n = 3;
 }
 
 // The radio carried out an order, or refused it.
 static void carried_out(const mesh_event *e, unsigned now) {
     static const char *const WHY[] = {"", "it does not know how", "it does not have that", "it has no room", "not now", "it cannot save", "it does not take that value"};
     enum act what = ordered;
+    char to[200];
     ordered = NONE;
     if (what == REFETCH) {
         chat *c = e->code == 3 && e->len > MESH_CARD ? chat_find(e->data + 1, -1) : NULL;
@@ -472,19 +535,39 @@ static void carried_out(const mesh_event *e, unsigned now) {
     }
     if (e->code == 1) {
         waiting.code = 0;
-        if (what == NODE && depth >= 0 && pages[depth].page == ANSWER) page_back();
-        path_size_next = -1;
+        if ((what == NODE || what == LISTEN || what == REPLY) && depth >= 0 && pages[depth].page == ANSWER) page_back();
+        then_n = 0;
+        if (what == SET_RADIO && radio.repeat) return say("Refused: it passes on messages, and may not do that there", "");
         return say("The radio refused: ", WHY[e->len > 1 && e->data[1] < COUNT(WHY) ? e->data[1] : 0]);
     }
     if (what == NODE) { // on its way: now the answer has to come
         if (e->code == 6 && e->len >= 10) waiting.due = (now + mesh_u32(e->data + 6) + 1000) | 1;
     } else if (what == LISTEN) {
         stats_rows(e->data, e->len);
+    } else if (what == REPLY) {
+        said_rows(e->code == 29 ? (const char *)e->data + 1 : "");
+        mesh_again(&radio); // it may have changed a setting
+    } else if (what == RANGES) {
+        if (depth < 0 || view != MENU_VIEW || pages[depth].page != RADIO) return; // no longer looking
+        if (e->code != 26) say("The radio does not say where it may pass on messages", "");
+        else if (!may_repeat(e->data, e->len, radio.freq, to)) say("It may pass on messages only at ", *to ? to : "no frequency");
+        else confirm_first(REPEAT, 0, "Pass on the messages of others?", "It sends more, which takes battery and airtime");
+    } else if (what == FLAGS) {
+        uint8_t card[MESH_CARD];
+        if (e->code != 3 || e->len <= MESH_CARD) return say("The radio does not have this contact", "");
+        memcpy(card, e->data + 1, MESH_CARD);
+        card[CARD_FLAGS] = (uint8_t)((card[CARD_FLAGS] & ~flags_mask) | flags_new);
+        strcpy(to, ordered_done);
+        set_card(CARD, card, MESH_CARD, to); // with its time, or it would count as heard just now
     } else {
         say(ordered_done, "");
         if (what == REFRESH || what == SET_RADIO) mesh_again(&radio);
-        if (path_size_next > 0) set_path_size(path_size_next);
-        path_size_next = -1;
+        chat *c = what == CARD ? chat_find(radio.work + 1, -1) : NULL;
+        if (c) memcpy(c->card, radio.work + 1, MESH_CARD);
+        if (!then_n) return;
+        strcpy(to, ordered_done);
+        order(REFRESH, then, then_n, to);
+        then_n = 0;
     }
 }
 
@@ -586,15 +669,6 @@ static void type_in(const char *what) {
         if (s.len < MESH_TEXT) d9_add(&s, *what);
     }
     s.shift = shift;
-}
-
-static void confirm_first(enum act act, int arg, const char *title, const char *warning) {
-    confirm_act = act;
-    confirm_arg = arg;
-    snprintf(confirm[0], sizeof confirm[0], "%s", title);
-    snprintf(confirm[1], sizeof confirm[1], "%s", warning);
-    page_open(CONFIRM);
-    pages[depth].picked = 1; // on "No"
 }
 
 static int line_wanted;
@@ -750,9 +824,32 @@ static void do_act(enum act act, int arg, const char *name) {
         if (radio.lat || radio.lon) sprintf(to, "%.5f, %.5f", radio.lat / 1e6, radio.lon / 1e6);
         ask(act, "Position", "Latitude, longitude. Empty: none", to);
         break;
-    case MANUAL: set_others(radio.manual ^ 1, radio.share_place, radio.manual & 1 ? "People who announce themselves are added" : "You add people yourself: Start, Announced"); break;
-    case SHARE_PLACE: set_others(radio.manual, !radio.share_place, radio.share_place ? "The position stays here" : "The position goes out when you announce yourself"); break;
+    case MANUAL: set_others(radio.manual ^ 1, radio.telemetry, radio.share_place, radio.acks, radio.manual & 1 ? "People who announce themselves are added" : "You add people yourself: Start, Announced"); break;
+    case SHARE_PLACE: set_others(radio.manual, radio.telemetry, !radio.share_place, radio.acks, radio.share_place ? "The position stays here" : "The position goes out when you announce yourself"); break;
     case PATH_SIZE: set_path_size((radio.path_mode + 1) % 3 + 1); break;
+    case TWICE: set_others(radio.manual, radio.telemetry, radio.share_place, !radio.acks, radio.acks ? "Receipts go out once" : "Receipts go out twice, so fewer get lost"); break;
+    case READERS: {
+        int next = ((radio.telemetry >> arg & 3) + 1) % 3, all = (radio.telemetry & ~(3 << arg)) | next << arg;
+        set_others(radio.manual, all, radio.share_place, radio.acks,
+                   next && !(all & 3) ? "Saved, but without the battery nobody gets an answer" : next == 1 ? "Saved. Choose them in the options of their chats" : "Saved");
+        break;
+    }
+    case FAVOURITE: set_flags(c, 1, ~c->card[CARD_FLAGS] & 1, c->card[CARD_FLAGS] & 1 ? "No longer a favourite" : "A favourite: a full radio keeps it"); break;
+    case MAY_READ: set_flags(c, 7 << 1, may_read_next(c->card[CARD_FLAGS] >> 1) << 1, "Saved"); break;
+    case ADD_KIND: set_adding(((radio.adding & 1) | kinds_added(radio.manual, radio.adding)) ^ arg, radio.add_hops); break;
+    case ASK_HOPS:
+        *to = 0;
+        if (radio.add_hops) sprintf(to, "%d", radio.add_hops - 1);
+        ask(act, "From how far", "Repeaters in between, 0 to 63. Empty: anywhere", to);
+        break;
+    case REPEAT:
+        if (radio.repeat) set_tuning(radio.freq, radio.bw, radio.sf, radio.cr, 0, 0);
+        else order(RANGES, "\74", 1, "");
+        break;
+    case GPS: order(REFRESH, radio.gps ? "\51gps:0" : "\51gps:1", 6, radio.gps ? "The GPS is off" : "The GPS is on. The first position can take minutes"); break;
+    case ASK_GPS: ask(act, "How often the GPS looks", "In seconds, 1 to 86400. The radio does not tell what it is now", ""); break;
+    case ASK_ORDER: ask(act, "Command for the radio", "Like get buzzer, or set pin 123456. It is not saved", ""); break;
+    case RESTART: confirm_first(act, 0, "Restart the radio?", "It is back in a few seconds"); break;
     case LISTEN:
         if (!order(act, "\70\1", 2, "")) break;
         snprintf(waiting.title, sizeof waiting.title, "What the radio hears");
@@ -765,8 +862,11 @@ static void do_act(enum act act, int arg, const char *name) {
     case YES:
         page_back();
         if (confirm_act == PRESET)
-            set_tuning(PRESET_LIST[confirm_arg].khz, PRESET_LIST[confirm_arg].hz, PRESET_LIST[confirm_arg].sf, PRESET_LIST[confirm_arg].cr, PRESET_LIST[confirm_arg].path);
-        else if (confirm_act == COMMAND && tell(c, COMMAND_LIST[confirm_arg][1])) show_chat(open_chat);
+            set_tuning(PRESET_LIST[confirm_arg].khz, PRESET_LIST[confirm_arg].hz, PRESET_LIST[confirm_arg].sf, PRESET_LIST[confirm_arg].cr, PRESET_LIST[confirm_arg].path, radio.repeat);
+        else if (confirm_act == REPEAT) set_tuning(radio.freq, radio.bw, radio.sf, radio.cr, 0, 1);
+        else if (confirm_act == RESTART) {
+            if (order(RESTART, "\23reboot", 7, "")) say("The radio restarts", ""); // and never answers
+        } else if (confirm_act == COMMAND && tell(c, COMMAND_LIST[confirm_arg][1])) show_chat(open_chat);
         else if (confirm_act == REMOVE && c->channel >= 0) {
             set_channel(c->channel, "", f, "Removed");
             depth = -1, view = LIST;
@@ -849,7 +949,7 @@ static void answered(void) {
         int sf, cr;
         if (sscanf(t, "%lf%*[, ]%lf%*[, ]%d%*[, ]%d", &mhz, &khz, &sf, &cr) != 4 || mhz < 150 || mhz > 2500 || khz < 7 || khz > 500 || sf < 5 || sf > 12 || cr < 5 || cr > 8)
             return say("It needs four values, like 869.618, 62.5, 8, 8", "");
-        set_tuning((uint32_t)(mhz * 1000 + .5), (uint32_t)(khz * 1000 + .5), sf, cr, 0);
+        set_tuning((uint32_t)(mhz * 1000 + .5), (uint32_t)(khz * 1000 + .5), sf, cr, 0, radio.repeat);
         break;
     }
     case ASK_POWER: {
@@ -880,6 +980,32 @@ static void answered(void) {
         if (!order(REFRESH, f, 9, "Saved")) return;
         break;
     }
+    case ASK_HOPS:
+    case ASK_GPS: {
+        char *end;
+        long n = strtol(t, &end, 10), low = asked == ASK_GPS, high = asked == ASK_GPS ? 86400 : 63;
+        if ((*t || low) && (end == t || *end || n < low || n > high)) {
+            sprintf(to, "%ld to %ld", low, high);
+            return say("It needs a number, ", to);
+        }
+        if (asked == ASK_HOPS) set_adding((radio.adding & 1) | kinds_added(radio.manual, radio.adding), *t ? (int)n + 1 : 0);
+        else if (!order(REFRESH, to, sprintf(to, "\51gps_interval:%ld", n), "Saved")) return;
+        break;
+    }
+    case ASK_ORDER:
+        if (!*t) return say("Nothing typed", "");
+        if (strlen(t) > MESH_TEXT) return say("At most 160 letters", "");
+        memmove(typed + 1, t, strlen(t) + 1);
+        *typed = 66;
+        if (!order(REPLY, typed, (int)strlen(typed), "")) return;
+        snprintf(waiting.title, sizeof waiting.title, "The radio's answer");
+        waiting.code = 0;
+        waiting.tries = 1;
+        rows_n = 0;
+        view = ask_from;
+        page_open(ANSWER);
+        d9_init(&answer); // it may have been a password
+        return;
     default: break;
     }
     view = ask_from;

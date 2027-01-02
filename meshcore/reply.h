@@ -3,7 +3,7 @@
 #include <math.h>
 #include <stdarg.h>
 
-typedef struct { char name[40], value[64]; } row;
+typedef struct { char name[40], value[128]; } row;
 static row rows[64];
 static int rows_n;
 
@@ -40,6 +40,48 @@ static const char *last_heard(const uint8_t card[MESH_CARD], uint32_t now) {
     if (at < 1767225600) return "before the radio knew the time"; // 2026: without power it starts again in 2024
     span((long)now - (long)at, to);
     return strcat(to, " ago");
+}
+
+// The kinds the radio adds by itself when they announce themselves, as bits 1 to 4.
+static int kinds_added(int manual, int adding) { return manual & 1 ? adding & 0x1e : 0x1e; }
+
+static const char *kinds_text(int kinds) {
+    static const char *const NAMES[] = {"people", "repeaters", "rooms", "sensors"};
+    static char to[48];
+    *to = 0;
+    for (int i = 0; i < 4; i++)
+        if (kinds & 2 << i) sprintf(to + strlen(to), "%s%s", *to ? ", " : "", NAMES[i]);
+    return kinds == 0x1e ? "everyone" : *to ? to : "nobody";
+}
+
+// What a contact may read of ours: bit 0 battery, 1 position, 2 sensors. The radio answers nobody who may not read the battery.
+static const char *may_read(int bits) {
+    static const char *const TEXT[] = {"battery", "battery, position", "battery, sensors", "everything"};
+    return bits & 1 ? TEXT[bits >> 1 & 3] : "nothing";
+}
+static int may_read_next(int bits) { return bits & 1 ? (bits & 7) == 7 ? 0 : (bits & 7) + 2 : 1; }
+
+// Whether a radio may pass on messages at `khz`. Puts where it may into `to`, which has room for 200.
+static int may_repeat(const uint8_t *f, int n, uint32_t khz, char *to) {
+    int may = 0, len = 0;
+    *to = 0;
+    for (int at = 1; at + 8 <= n && len < 150; at += 8) {
+        uint32_t low = mesh_u32(f + at), high = mesh_u32(f + at + 4);
+        may |= khz >= low && khz <= high;
+        len += sprintf(to + len, low == high ? "%s%.7g" : "%s%.7g-%.7g", len ? ", " : "", low / 1e3, high / 1e3);
+    }
+    if (len) strcat(to, " MHz");
+    return may;
+}
+
+// What our own radio answers to a command, in as many rows as it takes.
+static void said_rows(const char *what) {
+    char line[CHAT_LINE];
+    if (!*what) row_add("It said nothing", "");
+    while (what && *what) {
+        what = chat_wrap(what, 58, line);
+        row_add("", "%s", line);
+    }
 }
 
 // The repeater whose key starts with `first`, or those two digits when we know none or several.

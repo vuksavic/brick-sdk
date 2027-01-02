@@ -81,11 +81,30 @@ Press Start in the list of chats.
 - Add a channel. With `#` in front, or the name Public, the key comes from the name. For others, type the key or leave it
   empty for a new one.
 - Add from links.txt: channels and people from links, a line for each, in the file below.
-- Announced, not added: for radios that don't add people by themselves (Radio → Add people who announce themselves).
+- Announced, not added: those your radio does not add by itself (Radio → Add who announces themselves).
 - Look for repeaters nearby, with the signal in both directions.
 - Packets on air, and the noise.
 - Which LEDs flash for a new message, and how bright. They flash even when NextUI has them turned off, and go back to how
   they were.
+
+## Settings of the radio
+
+Start → Radio. They are kept in the radio, so they also hold for other apps that use it. A row is missing when the radio or
+its firmware doesn't have the setting.
+
+- Name, frequency, power, region, position, and whether the position goes out when you announce yourself.
+- Pass on the messages of others: only on the few frequencies the firmware allows, which are not those of most meshes.
+- Add who announces themselves: people, repeaters, rooms and sensors apart, and from how far. A full radio can replace the
+  oldest contact, but never a favourite (an option of each contact).
+- Send receipts twice: fewer messages look lost, for a little more airtime.
+- Who may read my battery, position and sensors: nobody, chosen people or everyone. You choose them in the options of their
+  chats, under "May read of mine". Without the battery, nobody gets the other two either.
+- GPS: on or off, and how often it looks.
+- Command for the radio, from protocol 14: for what has no row here, like `get buzzer` or `set pin 123456`. The
+  [list of commands](https://github.com/meshcore-dev/MeshCore/blob/main/docs/cli_commands.md) is mostly for repeaters.
+- Restart.
+
+Factory reset and private keys are left out: a wrong press would cost you your identity on the mesh.
 
 ## Limits
 

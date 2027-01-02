@@ -582,6 +582,7 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
     questions to other nodes ran only against a pretend radio.
   - (V) The time in a contact's announcement comes from that node's clock. One repeater's was more than two years behind. "Last heard" uses
     `lastmod`, which our radio's clock sets.
+  - Changing a contact (`CMD_ADD_UPDATE_CONTACT`) without its last field sets `lastmod` to now, so flags are written with it.
   - The radio passes on packets it hears (0x88) only up to its frame limit, so long channel messages can't show who
     repeated them.
 - 2026-12-31: Radio (`radio/`, SDL2) for an RTL-SDR dongle. Only run on the laptop so far. Design in

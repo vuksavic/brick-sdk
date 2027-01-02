@@ -26,7 +26,8 @@ enum { MESH_ROUTED = -1, MESH_NO_SNR = 127 }; // hops of a message that came by 
 
 // What to ask the radio, the most urgent first.
 enum { MESH_HELLO = 1, MESH_ABOUT = 2, MESH_TIME = 4, MESH_SCOPE = 8, MESH_FORGET = 16, MESH_SEND = 32, MESH_DO = 64,
-       MESH_CONTACTS = 128, MESH_CHANNELS = 256, MESH_SYNC = 512, MESH_BATTERY = 1024, MESH_REGION = 2048 };
+       MESH_CONTACTS = 128, MESH_CHANNELS = 256, MESH_SYNC = 512, MESH_BATTERY = 1024, MESH_REGION = 2048,
+       MESH_ADDING = 4096, MESH_VALUES = 8192 };
 
 typedef struct {
     int fd;                 // the serial port, -1 when there is no radio
@@ -42,6 +43,9 @@ typedef struct {
     char model[41], firmware[21];
     int repeat, path_mode;  // it passes on messages; bytes per repeater in a path, less 1
     char region[32];        // where its messages stay, "" for everywhere
+    int adding, add_hops;   // kinds it adds by itself when `manual` is on, as bits 1 to 4, and bit 0: in place of the oldest when
+                            // it is full; -1 when it has no such setting. From how far: 0 for anywhere, else repeaters + 1
+    int gps;                // on or off, -1 when it has none
     int battery;            // millivolts, 0 until known
     int caught_up;          // the messages that came while nobody was connected are all read
 
@@ -109,6 +113,7 @@ static int mesh_open(const char *path) {
 static void mesh_start(mesh *m, int fd) {
     memset(m, 0, sizeof *m);
     m->fd = fd;
+    m->adding = m->gps = -1;
     m->todo = MESH_HELLO;
 }
 
@@ -199,6 +204,8 @@ static int mesh_ask(mesh *m, unsigned what, unsigned now) {
     case MESH_SYNC: p[0] = 10; break;
     case MESH_BATTERY: p[0] = 20, m->battery_ms = now; break;
     case MESH_REGION: p[0] = 64; break;
+    case MESH_ADDING: p[0] = 59; break;
+    case MESH_VALUES: p[0] = 40; break;
     }
     f[1] = (uint8_t)n;
     m->todo &= ~what;
@@ -269,7 +276,7 @@ static int mesh_frame(mesh *m, mesh_event *e, unsigned now) {
         m->bw = mesh_u32(f + 52);
         m->sf = f[56];
         m->cr = f[57];
-        m->todo |= MESH_ABOUT | MESH_CONTACTS | MESH_SYNC | MESH_BATTERY | MESH_REGION | (time(NULL) > MESH_CLOCK ? MESH_TIME : 0);
+        m->todo |= MESH_ABOUT | MESH_CONTACTS | MESH_SYNC | MESH_BATTERY | MESH_REGION | MESH_ADDING | MESH_VALUES | (time(NULL) > MESH_CLOCK ? MESH_TIME : 0);
         e->type = MESH_SELF;
         break;
     case MESH_ABOUT:
@@ -338,6 +345,17 @@ static int mesh_frame(mesh *m, mesh_event *e, unsigned now) {
     case MESH_REGION:
         if (code != 28 && !refused) return 0;
         snprintf(m->region, sizeof m->region, "%.31s", code == 28 && n > 1 ? (char *)f + 1 : "");
+        break;
+    case MESH_ADDING:
+        if (code != 25 && !refused) return 0;
+        m->adding = refused || n < 2 ? -1 : f[1];
+        m->add_hops = refused || n < 3 ? 0 : f[2];
+        break;
+    case MESH_VALUES: // like "gps:1,other:5"
+        if (code != 21 && !refused) return 0;
+        m->gps = -1;
+        for (char *p = refused ? NULL : (char *)f; p; p = strchr(p + 1, ','))
+            if (!strncmp(p + 1, "gps:", 4)) m->gps = p[5] == '1';
         break;
     default: return 0;
     }
