@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Makes map.txt, the outlines under the map of the MeshCore app.
 
-    ./map.py LAT LON [KM]     e.g. ./map.py 47.60 -122.33 30
+    ./map.py LAT LON [KM [WIDE]]     e.g. ./map.py 47.60 -122.33 30
+    ./map.py 50 15 0 2500            all of Europe, without the fine layer
     ./map.py --test
 
-Two layers go into it: OpenStreetMap for KM around the middle (30 if left out, 50 at most), and Natural Earth for
-500 km around. The area goes to overpass-api.de, a public OpenStreetMap server. Natural Earth comes whole from GitHub.
+Two layers go into it: OpenStreetMap for KM around the middle (30 if left out, 50 at most, 0 for none), and Natural
+Earth for WIDE km around (500 if left out, 3000 at most). The area of the first goes to overpass-api.de, a public OpenStreetMap server. Natural Earth comes whole from GitHub.
 Copy the file to /mnt/SDCARD/MeshCore/. It shows where you are, so think before you share it.
 """
 import json
@@ -18,8 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 OVERPASS = 'https://overpass-api.de/api/interpreter'
 EARTH = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_'
 LAYERS = {'coastline': 'W', 'rivers_lake_centerlines': 'W', 'lakes': 'W', 'admin_0_boundary_lines_land': 'B',
-          'populated_places_simple': 'T'}
-WIDE = 500     # km, the coarse layer
+          'rivers_europe': 'W', 'lakes_europe': 'W', 'populated_places_simple': 'T'} # the two for Europe add smaller ones
 KM = 111.2     # in a degree of latitude
 QUERY = '''[out:json][timeout:90][bbox:{}];
 (way[natural=coastline];way[waterway=river];
@@ -174,18 +174,21 @@ def main():
     try:
         lat, lon = float(sys.argv[1]), float(sys.argv[2])
         km = float(sys.argv[3]) if len(sys.argv) > 3 else 30
-        assert -85 <= lat <= 85 and -180 <= lon <= 180 and 1 <= km <= 50
+        wide = float(sys.argv[4]) if len(sys.argv) > 4 else 500
+        assert -85 <= lat <= 85 and -180 <= lon <= 180 and (km == 0 or 1 <= km <= 50) and 50 <= wide <= 3000
     except (IndexError, ValueError, AssertionError):
         sys.exit(__doc__)
-    near, far = box(lat, lon, km), box(lat, lon, WIDE)
-    out = ['# © OpenStreetMap contributors, ODbL. Coarse layer: Natural Earth, public domain.',
-           'a {:.5f},{:.5f} {:.5f},{:.5f}'.format(*near)]
+    near, far = box(lat, lon, km), box(lat, lon, wide)
+    out = ['# Natural Earth, public domain.']
+    if km:
+        out = ['# © OpenStreetMap contributors, ODbL. Coarse layer: Natural Earth, public domain.',
+               'a {:.5f},{:.5f} {:.5f},{:.5f}'.format(*near)]
     with ThreadPoolExecutor() as pool:
         area = ','.join(f'{x:.5f}' for x in near)
-        detail = pool.submit(fetch, OVERPASS, urllib.parse.urlencode({'data': QUERY.format(area)}).encode())
+        detail = pool.submit(fetch, OVERPASS, urllib.parse.urlencode({'data': QUERY.format(area)}).encode()) if km else None
         for (name, kind), got in zip(LAYERS.items(), pool.map(lambda n: fetch(EARTH + n + '.geojson'), LAYERS)):
             out += coarse(kind, got['features'], far)
-        got = detail.result()
+        got = detail.result() if detail else {'elements': []}
     if 'remark' in got:  # it ran out of time or memory, and answers with a part
         sys.exit('OpenStreetMap: ' + got['remark'])
     out += fine(got['elements'], near)

@@ -123,7 +123,7 @@ static void map_outlines(void) {
             if (l->north < lat[0] || l->south > lat[1] || (lon[0] < lon[1] && (l->east < lon[0] || l->west > lon[1]))) continue;
             if ((l->north - l->south) * tiny < 2 && (l->east - l->west) * tiny < 2) continue; // no more than a dot
             map_color(l->kind == 'r' ? M_ROAD : l->kind == 'B' ? M_LINE : M_WATER);
-            int n = 0;
+            int n = 0, side = 0;
             for (int j = 0; j < l->n; j++) {
                 const map_point *at = &map_points[l->first + j];
                 if (fine && l->kind == 'W' && map_fine(at->lat, at->lon)) { // the fine layer has it
@@ -132,6 +132,13 @@ static void map_outlines(void) {
                     continue;
                 }
                 map_xy(&look, at->lat, at->lon, &x, &y);
+                int last = side;
+                side = (x < 0) | (x >= MAP_W) << 1 | (y < 0) << 2 | (y >= MAP_H) << 3;
+                if (n && (side & last)) { // both ends are past the same edge
+                    if (n > 1) SDL_RenderDrawLines(ren, p, n);
+                    p[0] = (SDL_Point){x, y}, n = 1;
+                    continue;
+                }
                 if (n && j < l->n - 1 && abs(x - p[n - 1].x) + abs(y - p[n - 1].y) < 3) continue; // too close to see
                 p[n++] = (SDL_Point){x, y};
                 if (n == COUNT(p)) SDL_RenderDrawLines(ren, p, n), p[0] = p[n - 1], n = 1;
@@ -242,7 +249,7 @@ static void draw_map(void) {
     x = map_tag(taken, &n, x, "heard", line);
     sprintf(line, "%d", noise);
     if (noise) map_tag(taken, &n, x, "noise", line);
-    if (map_lines_n) {
+    if (map_area[0] != map_area[2]) { // the fine layer is theirs
         int w = map_wide("© OpenStreetMap");
         map_fill(MAP_W - w - 10, MAP_H - 18, w + 10, 18, 0);
         map_text(MAP_W - w - 6, MAP_H - TTF_FontHeight(map_font) - 4, M_TOWN, "© OpenStreetMap");
