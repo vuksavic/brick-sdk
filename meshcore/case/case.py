@@ -1,7 +1,7 @@
 """MeshCore case: a Heltec V3 behind the TrimUI Brick's screen, on its USB-C host port.
 
 Runs inside an open Blender (Scripting tab, or the MCP server's execute_code).
-Rebuilds the "case" collection, checks the fits and writes shell.stl and back.stl.
+Rebuilds the "case" collection, checks the fits and writes shell.stl, back.stl and fit.stl.
 Millimetres. The origin is the middle of the host port, seen from behind the Brick:
 x to the right (the volume side), y up (the module slides on along -y), z towards you.
 The Brick is on the -z side.
@@ -41,7 +41,7 @@ PLUG_HALF, PLUG_R, PLUG_R_TOP = 2.55, 2.05, 1.75   # bare USB-C plug: 9.2 wide, 
 PLUG_Y0, PLUG_Y1 = 2.0, 10.0
 
 # --- Heltec V3, from Heltec's V3.7 STEP (board frame: x from the USB end, z=0 on top of the PCB) ---
-PCB_W, PCB_T, PCB_X0, PCB_X1 = 25.4, 1.12, -1.27, 50.42
+PCB_W, PCB_T, PCB_X0 = 25.4, 1.12, -1.27
 UFL_X1 = 50.66
 BELOW = 4.52                                 # battery socket, lowest point
 OLED = (14.8, 48.1, 9.28, 5.0)               # x0, x1, half width, height: datasheet drawing

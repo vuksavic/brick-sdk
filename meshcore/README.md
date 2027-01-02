@@ -11,6 +11,8 @@ The Brick has two USB-C ports. The radio goes into the one that is not the charg
 it is always a USB host, powers the radio, and leaves the other one free for `adb`. Put the antenna on
 first: sending without one can damage the radio. You can unplug the radio while typing. The text stays.
 
+A [3D-printable case](case/) holds a Heltec V3 behind the Brick Hammer's screen, plugged into that port. It has not been printed yet.
+
 ## Buttons
 
 | Button | Chats | Reading | Writing | Menus |
