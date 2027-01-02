@@ -124,6 +124,16 @@ large rivers for 500 km. The area you ask for goes to `overpass-api.de`, a publi
 are, so think before you share it. `./map.py 50 15 0 2500` makes one of all of Europe, without roads, small rivers and villages.
 For roads and villages of whole countries, download their `.osm.pbf` files from [Geofabrik](https://download.geofabrik.de/europe.html),
 `pip install osmium`, and add the files to the command.
+
+For every street of a city, make a file of its own from that of the country:
+
+```sh
+./map.py --city vienna 48.21 16.37 12 austria-latest.osm.pbf   # 12 km around the middle, 30 at most
+adb push cities /mnt/SDCARD/MeshCore/
+```
+
+The app loads a city when it is in view at 16 km across or closer, and drops it when you zoom out beyond 32 km. You can have as many as you like.
+
 Without a file the map has rings at round distances.
 
 Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, ODbL, and
@@ -172,7 +182,7 @@ The first character is `*` new, `<` read, `.` sending, `+` delivered, `!` not co
 history.
 
 In the same folder, `quick.txt` has the quick messages and `links.txt` the links, a line for each. `leds.txt` keeps the LED
-setting, and `map.txt` has the outlines of the map. A channel's link has its key in it: whoever has it can read the channel.
+setting, `map.txt` has the outlines of the map, and `cities/` the streets. A channel's link has its key in it: whoever has it can read the channel.
 
 ## Build
 

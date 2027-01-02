@@ -752,6 +752,29 @@ static void map_tests(void) {
     assert(map_fine(47600000, -122300000) && !map_fine(47800000, -122300000) && map_fine(-45050000, 170050000) && !map_fine(0, 0) && map_areas_n == 2);
     assert(!map_fine(90000000, 180000000) && !map_fine(-90000000, -180000000));
     assert(map_read("map.txt") == 6 && map_lines_n == 2); // again: not twice
+
+    // a city: there when close, gone when far
+    assert(!mkdir("cities", 0700) && (f = fopen("cities/one.txt", "w")));
+    fputs("# a comment\na 47.5,-122.4 47.7,-122.2\ns 47.6,-122.3 47.61,-122.31\nt 47.6,-122.3 Hill\n", f);
+    fclose(f);
+    assert((f = fopen("cities/broken.txt", "w")) && fputs("a 1,2 3,4\n", f) >= 0 && !fclose(f));
+    map_find_cities("cities");
+    assert(map_cities_n == 1);
+    map_look at = {47600000, -122300000, 32};
+    map_city_step(&at);
+    assert(map_city_in == -1 && map_lines_n == 2);
+    at.km = 16, map_city_step(&at), map_city_step(&at);
+    assert(map_city_in == 0 && map_lines_n == 3 && map_lines[2].kind == 's' && map_towns_n == 3 && map_areas_n == 2);
+    assert(map_in_city(47600000, -122300000) && !map_in_city(47600000, -122100000));
+    at.km = 32, map_city_step(&at);
+    assert(map_city_in == 0 && map_lines_n == 3);
+    at.km = 64, map_city_step(&at);
+    assert(map_city_in == -1 && map_lines_n == 2 && map_towns_n == 2 && map_points_n == 5);
+    at = (map_look){0, 0, 2}, map_city_step(&at);
+    assert(map_city_in == -1);
+    assert(!unlink("cities/one.txt") && !unlink("cities/broken.txt") && !rmdir("cities"));
+    map_find_cities("cities");
+    assert(!map_cities_n);
     assert(!unlink("map.txt") && !rmdir(dir));
     assert(map_read("none.txt") == -1 && !map_lines_n && !map_towns_n && !map_fine(47600000, -122300000));
 

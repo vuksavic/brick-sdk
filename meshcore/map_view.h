@@ -5,7 +5,7 @@
 #define MAP_SPEED 220 // pixels a second while the D-pad is held
 #define MAP_DETAIL 64 // km across: the fine layer shows from here on
 
-enum { M_RANGE = 0x262626, M_ROAD = 0x303030, M_WATER = 0x505050, M_TOWN = 0x6a6a6a, M_LINE = 0x525252 };
+enum { M_RANGE = 0x262626, M_ROAD = 0x303030, M_CITY_ROAD = 0x484848, M_WATER = 0x505050, M_TOWN = 0x6a6a6a, M_LINE = 0x525252 };
 static const Uint8 M_AGE[] = {230, 165, 110}; // a contact, by map_age
 
 static SDL_Texture *map_canvas, *map_ground; // ground: the outlines alone
@@ -70,7 +70,8 @@ static int map_ready(void) {
     map_canvas = map_ground ? SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, MAP_W, MAP_H) : NULL;
     if (!map_canvas) return fail("map");
     int bad = map_read("map.txt");
-    printf("map.txt: %d lines, %d points, %d towns, %d not read\n", map_lines_n, map_points_n, map_towns_n, bad);
+    map_find_cities("cities");
+    printf("map.txt: %d lines, %d points, %d towns, %d not read, %d cities\n", map_lines_n, map_points_n, map_towns_n, bad, map_cities_n);
     return 1;
 }
 
@@ -109,6 +110,7 @@ static void map_heard(const mesh_event *e, unsigned now) {
 static void map_outlines(void) {
     SDL_Point p[256];
     int fine = look.km <= MAP_DETAIL, x, y, lat[2], lon[2];
+    map_city_step(&look);
     map_back(&look, 0, MAP_H, &lat[0], &lon[0]);
     map_back(&look, MAP_W, 0, &lat[1], &lon[1]);
     double tiny = MAP_KM * MAP_W / look.km; // pixels in a millionth of a degree
@@ -118,15 +120,16 @@ static void map_outlines(void) {
     for (int pass = 0; pass < 2; pass++) // water over roads
         for (int i = 0; i < map_lines_n; i++) {
             const map_line *l = &map_lines[i];
-            int small = l->kind == 'r' || l->kind == 'w';
-            if ((l->kind == 'r') == pass || (small && !fine)) continue;
+            int road = l->kind == 'r' || l->kind == 's', small = road || l->kind == 'w';
+            int under = map_city_in >= 0 && i < map_own_lines && l->kind != 'B'; // the city has it finer
+            if (road == pass || (small && !fine)) continue;
             if (l->north < lat[0] || l->south > lat[1] || (lon[0] < lon[1] && (l->east < lon[0] || l->west > lon[1]))) continue;
             if ((l->north - l->south) * tiny < 2 && (l->east - l->west) * tiny < 2) continue; // no more than a dot
-            map_color(l->kind == 'r' ? M_ROAD : l->kind == 'B' ? M_LINE : M_WATER);
+            map_color(l->kind == 'r' && i >= map_own_lines ? M_CITY_ROAD : road ? M_ROAD : l->kind == 'B' ? M_LINE : M_WATER);
             int n = 0, side = 0;
             for (int j = 0; j < l->n; j++) {
                 const map_point *at = &map_points[l->first + j];
-                if (fine && l->kind == 'W' && map_fine(at->lat, at->lon)) { // the fine layer has it
+                if ((fine && l->kind == 'W' && map_fine(at->lat, at->lon)) || (under && map_in_city(at->lat, at->lon))) { // the fine layer has it
                     if (n > 1) SDL_RenderDrawLines(ren, p, n);
                     n = 0;
                     continue;

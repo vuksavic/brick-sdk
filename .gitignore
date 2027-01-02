@@ -36,4 +36,5 @@
 /terminal/terminal-host
 /terminal/*.pak/
 /meshcore/map.txt
+/meshcore/cities/
 /meshcore/meshcore-host

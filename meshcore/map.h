@@ -2,11 +2,13 @@
 // Positions are in millionths of a degree, as the radio has them. Pixels are those of the small picture that
 // map_view.h doubles.
 #include <math.h>
+#include <dirent.h>
 
 #define MAP_W 512
 #define MAP_H 356      // the line of help is below
 #define MAP_NEAREST 2  // km across the screen
 #define MAP_WIDEST 1024
+#define MAP_STREETS 16 // the streets of a city are loaded from here on, and dropped when it is more than twice that
 #define MAP_FIRST 32   // it opens at least this wide
 #define MAP_TAKEN 1600 // marks and names on screen
 #define MAP_KM 0.0001112 // in a millionth of a degree of latitude
@@ -25,6 +27,10 @@ static map_town *map_towns;
 static int map_points_n, map_lines_n, map_towns_n;
 static unsigned char map_cells[1800][3600]; // tenths of a degree, 1 where there is a fine layer
 static int map_areas_n;
+typedef struct { char file[300]; map_point low, high; } map_city; // south west and north east
+static map_city *map_cities;
+static int map_cities_n, map_city_in = -1;        // the one that is loaded, after the lines and towns of map.txt
+static int map_own_points, map_own_lines, map_own_towns; // how many of them are from map.txt
 
 static int map_east(int from, int to) { // the short way, also across the date line
     long long d = (long long)to - from;
@@ -93,7 +99,7 @@ static void *map_room(void *list, int n, size_t each) { // for one more
 static int map_read_line(const char *s) {
     char kind = *s;
     map_point p, q;
-    if (!strchr("awrtWBT", kind) || s[1] != ' ') return 0;
+    if (!strchr("awrstWBT", kind) || s[1] != ' ') return 0;
     s += 2;
     if (kind == 'a') {
         if (!map_pair(&s, &p) || !map_pair(&s, &q)) return 0;
@@ -130,17 +136,16 @@ static int map_read_line(const char *s) {
     return 1;
 }
 
-// Reads the file in place of what was there. Returns how many lines it could not read, or -1 without a file.
-static int map_read(const char *file) {
+// Adds a file to what is there. Returns how many lines it could not read, or -1 without a file.
+static int map_add(const char *file, int city) {
     char *line = NULL;
     size_t room = 0;
     int bad = 0;
-    map_points_n = map_lines_n = map_towns_n = map_areas_n = 0;
-    memset(map_cells, 0, sizeof map_cells);
     FILE *f = fopen(file, "r");
     if (!f) return -1;
     while (getline(&line, &room, f) > 0) {
         line[strcspn(line, "\r\n")] = 0;
+        if (city && *line == 'a') continue; // map_find_cities has it
         if (*line && *line != '#') bad += !map_read_line(line);
     }
     free(line);
@@ -148,10 +153,65 @@ static int map_read(const char *file) {
     return bad;
 }
 
+// The same, in place of what was there.
+static int map_read(const char *file) {
+    map_points_n = map_lines_n = map_towns_n = map_areas_n = 0;
+    map_city_in = -1;
+    memset(map_cells, 0, sizeof map_cells);
+    int bad = map_add(file, 0);
+    map_own_points = map_points_n, map_own_lines = map_lines_n, map_own_towns = map_towns_n;
+    return bad;
+}
+
+// Looks up which cities there are, and where. Their second line says it.
+static void map_find_cities(const char *folder) {
+    map_cities_n = 0;
+    DIR *d = opendir(folder);
+    for (struct dirent *e; d && (e = readdir(d));) {
+        char line[100];
+        const char *s = line + 2, *end = strrchr(e->d_name, '.');
+        map_city c;
+        if (*e->d_name == '.' || !end || strcmp(end, ".txt")) continue;
+        if (snprintf(c.file, sizeof c.file, "%s/%s", folder, e->d_name) >= (int)sizeof c.file) continue;
+        FILE *f = fopen(c.file, "r");
+        if (!f) continue;
+        int good = fgets(line, sizeof line, f) && fgets(line, sizeof line, f) && !strncmp(line, "a ", 2) && map_pair(&s, &c.low) && map_pair(&s, &c.high);
+        fclose(f);
+        if (!good) continue;
+        map_cities = map_room(map_cities, map_cities_n, sizeof *map_cities);
+        map_cities[map_cities_n++] = c;
+    }
+    if (d) closedir(d);
+}
+
+static int map_in_city(int lat, int lon) { // the loaded one
+    const map_city *c = &map_cities[map_city_in];
+    return lat > c->low.lat && lat < c->high.lat && lon > c->low.lon && lon < c->high.lon;
+}
+
 // The fine layer covers this, so the coarse one is not needed.
 static int map_fine(int lat, int lon) {
     int i = (lat + 90000000) / 100000, j = (lon + 180000000) / 100000;
     return map_cells[i < 1800 ? i : 1799][j < 3600 ? j : 3599];
+}
+
+// Loads the city in view when it is close enough, and drops it when it is far. Of two in view it takes the nearer one.
+static void map_city_step(const map_look *l) {
+    int want = -1;
+    double best = 0;
+    map_point low, high;
+    map_back(l, 0, MAP_H, &low.lat, &low.lon);
+    map_back(l, MAP_W, 0, &high.lat, &high.lon);
+    for (int i = 0; i < map_cities_n && l->km <= MAP_STREETS; i++) {
+        const map_city *c = &map_cities[i];
+        if (c->low.lat > high.lat || c->high.lat < low.lat || c->low.lon > high.lon || c->high.lon < low.lon) continue;
+        double far = map_km(l->lat, l->lon, c->low.lat / 2 + c->high.lat / 2, c->low.lon / 2 + c->high.lon / 2);
+        if (want < 0 || far < best) want = i, best = far;
+    }
+    if (want == map_city_in || (want < 0 && l->km <= 2 * MAP_STREETS)) return; // zooming in and out does not load it each time
+    map_points_n = map_own_points, map_lines_n = map_own_lines, map_towns_n = map_own_towns;
+    map_city_in = want;
+    if (want >= 0) map_add(map_cities[want].file, 1);
 }
 
 // ---- the contacts
