@@ -132,7 +132,7 @@ For every street of a city, make a file of its own from that of the country:
 adb push cities /mnt/SDCARD/MeshCore/
 ```
 
-The app loads a city when it is in view at 16 km across or closer, and drops it when you zoom out beyond 32 km. You can have as many as you like.
+The app loads a city when it is in view at 16 km across or closer, shows the small streets from 8 km, and drops it when you zoom out beyond 32 km. You can have as many as you like.
 
 Without a file the map has rings at round distances.
 

@@ -118,7 +118,8 @@ public server refuses that much: it cut us off after 11 squares of one degree.
 
 Cities are files of their own, `cities/NAME.txt`, with all streets (`s`), finer main roads and water, and the names of
 neighbourhoods. One at a time is in memory, after the lines of `map.txt`: loaded in view at 16 km across or closer, dropped
-beyond 32 km. Inside its box the lines of `map.txt` are left out, except borders.
+beyond 32 km. Small streets show from 8 km: at 16 km they
+halved the speed on the Brick. Inside its box the lines of `map.txt` are left out, except borders.
 
 ```
 # © OpenStreetMap contributors, ODbL. Coarse layer: Natural Earth, public domain.

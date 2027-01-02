@@ -121,6 +121,7 @@ static void map_outlines(void) {
         for (int i = 0; i < map_lines_n; i++) {
             const map_line *l = &map_lines[i];
             int road = l->kind == 'r' || l->kind == 's', small = road || l->kind == 'w';
+            if (l->kind == 's' && look.km > MAP_STREETS / 2) continue; // thousands of lines: 30 frames a second on the Brick
             int under = map_city_in >= 0 && i < map_own_lines && l->kind != 'B'; // the city has it finer
             if (road == pass || (small && !fine)) continue;
             if (l->north < lat[0] || l->south > lat[1] || (lon[0] < lon[1] && (l->east < lon[0] || l->west > lon[1]))) continue;
