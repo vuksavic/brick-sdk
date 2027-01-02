@@ -6,6 +6,7 @@
 #include "chat.h"
 #include "mesh.h" // with keys.h
 #include "reply.h"
+#include "map.h"
 
 static int radio; // the pretend radio's end of the cable
 static mesh m;
@@ -689,11 +690,198 @@ static void reply_tests(void) {
     chats_clear();
 }
 
+// ---- the map
+
+// A contact for the map. `key` is the start of its public key.
+static chat *node(const char *key, int kind, const char *name, int lat, int lon) {
+    uint8_t k[32] = {0};
+    unhex(key, k, (int)strlen(key) / 2);
+    chat *c = chat_get(k, -1, name);
+    memcpy(c->key, k, 32);
+    memset(c->card, 0, sizeof c->card);
+    c->known = 1, c->kind = kind;
+    c->card[CARD_HOPS] = 0xff;
+    mesh_put32(c->card + CARD_LAT, (uint32_t)lat);
+    mesh_put32(c->card + CARD_LON, (uint32_t)lon);
+    return c;
+}
+
+static int apart(map_box a, map_box b) { return a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y; }
+
+static void map_tests(void) {
+    // pixels and back; a step east is as long as a step north
+    map_look l = {47600000, -122330000, 32};
+    int x, y, lat, lon;
+    map_xy(&l, l.lat, l.lon, &x, &y);
+    assert(x == MAP_W / 2 && y == MAP_H / 2);
+    map_xy(&l, l.lat + 89928, l.lon, &x, &y); // 10 km north
+    assert(x == MAP_W / 2 && y == MAP_H / 2 - 160);
+    map_xy(&l, l.lat, l.lon + 133363, &x, &y); // 10 km east
+    assert(abs(x - MAP_W / 2 - 160) <= 1 && y == MAP_H / 2);
+    map_back(&l, x, y, &lat, &lon);
+    assert(abs(lat - l.lat) < 300 && abs(lon - l.lon - 133363) < 900);
+    map_look fiji = {-17000000, 179900000, 64};
+    map_xy(&fiji, -17000000, -179900000, &x, &y); // just across the date line
+    assert(x > MAP_W / 2 && x < MAP_W);
+    map_xy(&l, -89000000, 57000000, &x, &y); // the other side of the world does not overflow
+    assert(y > MAP_H);
+
+    // zoom and moving stay within limits
+    for (int i = 0; i < 20; i++) map_zoom(&l, 1);
+    assert(l.km == MAP_WIDEST);
+    for (int i = 0; i < 20; i++) map_zoom(&l, -1);
+    assert(l.km == MAP_NEAREST);
+    l.km = MAP_WIDEST;
+    for (int i = 0; i < 50; i++) map_move(&l, 400, -400);
+    assert(l.lat == 85000000 && l.lon >= -180000000 && l.lon < 180000000);
+
+    // the file: good lines, and all kinds of broken ones
+    char dir[] = "/tmp/meshmapXXXXXX";
+    assert(mkdtemp(dir) && !chdir(dir));
+    FILE *f = fopen("map.txt", "w");
+    fputs("# a comment\na 47.5,-122.5 47.7,-122.1\nw 47.60000,-122.30000 47.61000,-122.31000 47.62,-122.3\r\nr 47.6,-122.3\nr 47.6,-122.3 91,0\n"
+          "r 47.6,-122.3 nan,0\nx 1,2 3,4\nt 47.6,-122.33 Town  of Many\nt 47.6,-122.33\nw 1,2 3\nT 1,2 \377\nB 1,2 3,4", f);
+    for (int i = 0; i < 9000; i++) fputc(' ', f);
+    fputs("\n\n", f);
+    fclose(f);
+    assert(map_read("map.txt") == 6);
+    assert(map_lines_n == 2 && map_towns_n == 2 && map_points_n == 5);
+    assert(map_lines[0].kind == 'w' && map_lines[0].n == 3 && map_lines[1].kind == 'B' && map_points[map_lines[1].first + 1].lon == 4000000);
+    assert(map_lines[0].south == 47600000 && map_lines[0].north == 47620000 && map_lines[0].west == -122310000 && map_lines[0].east == -122300000);
+    assert(!strcmp(map_towns[0].name, "Town  of Many") && map_towns[0].lat == 47600000);
+    assert(map_fine(47600000, -122300000) && !map_fine(47800000, -122300000));
+    assert(map_read("map.txt") == 6 && map_lines_n == 2); // again: not twice
+    assert(!unlink("map.txt") && !rmdir(dir));
+    assert(map_read("none.txt") == -1 && !map_lines_n && !map_towns_n && !map_fine(47600000, -122300000));
+
+    // who has a position
+    chats_clear();
+    chat *c = node("aa11", 2, "Alpha", 47600000, -122300000);
+    assert(map_at(c, &lat, &lon) && lat == 47600000 && lon == -122300000);
+    c->known = 0;
+    assert(!map_at(c, &lat, &lon)); // removed from the radio
+    assert(!map_at(node("b0", 1, "Nowhere", 0, 0), &lat, &lon));
+    assert(!map_at(node("b1", 1, "Beyond", 91000000, 0), &lat, &lon) && !map_at(node("b2", 1, "Beyond", 0, -180000001), &lat, &lon));
+    assert(!map_at(chat_get(NULL, 0, "Public"), &lat, &lon));
+
+    // the opening view: nine in ten fit
+    chats_clear();
+    for (int i = 0; i < 19; i++) {
+        char key[5];
+        sprintf(key, "%02x01", i);
+        node(key, 2, "near", 47600000 + 10000 * i, -122300000);
+    }
+    node("f001", 2, "far", 10000000, 10000000);
+    l = map_open_look(0, 0);
+    assert(l.km == 32 && abs(l.lat - 47700000) < 20000 && l.lon == -122300000); // 20 km from first to last, and the map is less high than wide
+    chats_clear();
+    l = map_open_look(0, 0);
+    assert(!l.km); // nothing to show
+    l = map_open_look(47600000, -122300000);
+    assert(l.km == 32 && l.lat == 47600000); // only ourselves
+    node("aa", 2, "one", 47600000, -122300000);
+    assert(map_open_look(0, 0).km == 32);
+
+    // the nearest to a point, and the next ones
+    chats_clear();
+    node("01", 2, "a", 47600000, -122300000);
+    node("02", 2, "b", 47600000, -122500000);
+    node("03", 1, "c", 47600000, -122350000);
+    node("04", 1, "nowhere", 0, 0);
+    assert(map_nth(47600000, -122310000, 0) == 0 && map_nth(47600000, -122310000, 1) == 2 && map_nth(47600000, -122310000, 2) == 1);
+    assert(map_nth(47600000, -122310000, 3) == 0); // around again
+    chats_clear();
+    assert(map_nth(0, 0, 0) == -1);
+
+    // a repeater by the start of its key
+    int alpha = (int)(node("aa1122", 2, "Alpha", 47600000, -122300000) - chats), alpine = (int)(node("aa3344", 2, "Alpine", 47700000, -122300000) - chats);
+    int beta = (int)(node("bb5566", 2, "Beta", 47800000, -122300000) - chats);
+    node("bb7788", 1, "Person", 47800000, -122300000);
+    assert(map_repeater((uint8_t[]){0xaa}, 1) == -1 && map_repeater((uint8_t[]){0xaa, 0x11}, 2) == alpha && map_repeater((uint8_t[]){0xaa, 0x33, 0x44}, 3) == alpine);
+    assert(map_repeater((uint8_t[]){0xbb}, 1) == beta && map_repeater((uint8_t[]){0xcc}, 1) == -1);
+
+    // whom a packet came from: the last repeater of a flood, and who announces themselves
+    const uint8_t *id, *who_;
+    uint8_t flood[] = {5 << 2 | 1, 2, 0xaa, 0xbb, 9, 9}, scoped[] = {5 << 2, 1, 2, 3, 4, 1, 0xbb, 9}, wide[] = {5 << 2 | 1, 0x42, 0xaa, 0x11, 0xaa, 0x33, 9};
+    assert(map_packet(flood, sizeof flood, &id, &who_) == 1 && *id == 0xbb && !who_);
+    assert(map_packet(scoped, sizeof scoped, &id, &who_) == 1 && *id == 0xbb);
+    assert(map_packet(wide, sizeof wide, &id, &who_) == 2 && id[0] == 0xaa && id[1] == 0x33);
+    flood[0] = 5 << 2 | 2; // by a known path: the ones still ahead
+    assert(map_packet(flood, sizeof flood, &id, &who_) == 0);
+    flood[0] = 5 << 2 | 1;
+    assert(map_packet(flood, 3, &id, &who_) == 0 && map_packet(flood, 1, &id, &who_) == 0 && map_packet(flood, 0, &id, &who_) == 0);
+    wide[1] = 0xc1; // four bytes each: not in use
+    assert(map_packet(wide, sizeof wide, &id, &who_) == 0);
+    uint8_t advert[2 + 100] = {4 << 2 | 1, 0, 0xbb, 0x55};
+    assert(map_packet(advert, sizeof advert, &id, &who_) == 0 && who_ == advert + 2);
+    assert(map_packet(advert, 30, &id, &who_) == 0 && !who_);
+
+    // how long ago, in three steps
+    uint32_t t = 1798900000;
+    c = &chats[beta];
+    mesh_put32(c->card + CARD_ADVERT, 1);
+    mesh_put32(c->card + CARD_HEARD, t - 60);
+    assert(map_age(c, t) == 0);
+    mesh_put32(c->card + CARD_HEARD, t - 7200);
+    assert(map_age(c, t) == 1);
+    mesh_put32(c->card + CARD_HEARD, t - 90000);
+    assert(map_age(c, t) == 2);
+    c->heard = t - 5; // a packet came through it
+    assert(map_age(c, t) == 0);
+    c->heard = 0;
+    mesh_put32(c->card + CARD_HEARD, 1715770351); // the radio did not know the time
+    assert(map_age(c, t) == 2);
+
+    // the path to a contact: solid where both ends are known, dashed across the others
+    map_leg legs[66];
+    c = node("dd", 1, "Dora", 47900000, -122300000);
+    assert(map_path(c, 47500000, -122300000, legs) == 0); // none known
+    c->card[CARD_HOPS] = 0;
+    assert(map_path(c, 47500000, -122300000, legs) == 1 && !legs[0].dashed && legs[0].lat == 47500000 && legs[0].to_lat == 47900000);
+    assert(map_path(c, 0, 0, legs) == 0); // we don't know where we are
+    memcpy(c->card + CARD_HOPS, "\x43\xaa\x11\xaa\x00\xbb\x55", 7);
+    assert(map_path(c, 47500000, -122300000, legs) == 3);
+    assert(!legs[0].dashed && legs[0].to_lat == 47600000 && legs[1].dashed && legs[1].to_lat == 47800000 && !legs[2].dashed && legs[2].to_lat == 47900000);
+    assert(map_path(c, 0, 0, legs) == 2 && legs[0].lat == 47600000);
+    c->card[CARD_HOPS] = 0x7f; // longer than its 64 bytes
+    assert(map_path(c, 47500000, -122300000, legs) == 0);
+
+    // labels: never over each other or a mark, never off the map, fewer lines when it gets crowded
+    static map_box taken[MAP_TAKEN], put[200];
+    int n = 0, many = 0, full = 0, name = 0, none = 0;
+    srand(1);
+    for (int i = 0; i < 60; i++) map_take(taken, &n, (map_box){rand() % MAP_W - 4, rand() % MAP_H - 4, 9, 9});
+    map_box marks[60];
+    memcpy(marks, taken, sizeof marks);
+    for (int i = 0; i < 60; i++) {
+        map_box b;
+        int lines = map_place(taken, &n, marks[i].x + 4, marks[i].y + 4, 70, 50, 36, 12, &b);
+        full += lines == 2, name += lines == 1, none += !lines;
+        if (!lines) continue;
+        assert(b.w == (lines == 2 ? 70 : 50) && b.h == (lines == 2 ? 36 : 12));
+        assert(b.x >= 0 && b.y >= 0 && b.x + b.w <= MAP_W && b.y + b.h <= MAP_H);
+        for (int j = 0; j < 60; j++) assert(apart(b, marks[j]));
+        for (int j = 0; j < many; j++) assert(apart(b, put[j]));
+        put[many++] = b;
+    }
+    assert(full > 5 && name > 5 && none);
+    n = MAP_TAKEN;
+    map_take(taken, &n, (map_box){0, 0, 1, 1}); // full: no room, no harm
+    assert(n == MAP_TAKEN);
+
+    // the scale bar
+    int metres;
+    assert(map_scale(512, &metres) == 100 && metres == 100000 && map_scale(2, &metres) == 128 && metres == 500);
+    assert(map_scale(32, &metres) == 80 && metres == 5000 && map_scale(1024, &metres) == 100 && metres == 200000);
+    chats_clear();
+}
+
 int main(void) {
     key_tests();
     radio_tests();
     chat_tests();
     reply_tests();
+    map_tests();
     printf("meshcore ok\n");
     return 0;
 }

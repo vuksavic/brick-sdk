@@ -64,7 +64,7 @@ Press Y.
 - Quick message: your own ready sentences. Call someone: puts `@[name]` into a message. A message that calls you is lighter.
 - Flash the LEDs: for every message, only when you are called, or never.
 - My name for it: a name only this Brick shows.
-- A person: when the radio last heard them, distance, path; find, trace or forget the path; battery and sensors;
+- A person: when the radio last heard them, distance, where they are on the map, path; find, trace or forget the path; battery and sensors;
   introduce them to people nearby; remove.
 - A channel: its region, its key, its link, remove.
 - A link (`meshcore://…`) in a recent message shows up here as "Add".
@@ -84,10 +84,48 @@ Press Start in the list of chats.
   empty for a new one.
 - Add from links.txt: channels and people from links, a line for each, in the file below.
 - Announced, not added: those your radio does not add by itself (Radio → Add who announces themselves).
+- Map: where your contacts are, see [below](#map).
 - Look for repeaters nearby, with the signal in both directions.
 - Packets on air, and the noise.
 - Which LEDs flash for a new message, and how bright. They flash even when NextUI has them turned off, and go back to how
   they were.
+
+## Map
+
+![The map with made-up contacts around Seattle: outlines of the coast, repeaters as circles with their names, and a path drawn to the picked contact](img/map.png)
+
+Start → Map shows the contacts that share a position, or "Show on the map" in the options of one of them.
+
+| Button | |
+|---|---|
+| D-pad | Move |
+| L1, R1 | Zoom out, in |
+| X | Pick the contact nearest the middle, then the next nearest |
+| A, Y | Open its chat, its options |
+| B, Menu | Back |
+
+- `+` is you, once Radio → Position is set. A circle is a repeater, `x` a person, a square a room, a triangle a sensor. The
+  longer ago the radio heard them, the darker.
+- A ring spreads from the repeater that a packet came through, and from who announces themselves. Packets that follow a known
+  path don't say which repeater you heard, so they give no ring.
+- The line to the picked contact is its path. It is dashed across a repeater that has no position, that you don't have, or
+  that can't be told apart from another one.
+- At the bottom: contacts with a position, repeaters heard in the last 10 minutes, and the noise in dBm.
+
+The outlines come from a file you make once on a computer with Python 3:
+
+```sh
+./map.py LAT LON        # the middle of your map, e.g. 47.60 -122.33
+adb push map.txt /mnt/SDCARD/MeshCore/
+```
+
+It has towns, rivers, lakes and main roads for 30 km around (a third number changes that, up to 50), and coasts, borders and
+large rivers for 500 km. The area you ask for goes to `overpass-api.de`, a public OpenStreetMap server. The file shows where you
+are, so think before you share it. Without it the map has rings at round distances.
+
+Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, ODbL, and
+[Natural Earth](https://www.naturalearthdata.com/). The look follows [viz1090](https://github.com/nmatsuda/viz1090) by Nathan
+Matsuda. The font is Terminus.
 
 ## Settings of the radio
 
@@ -112,7 +150,7 @@ Factory reset and private keys are left out: a wrong press would cost you your i
 
 - A message can have 160 characters. In a channel the radio's name counts too.
 - The radio keeps 16 unread messages while the app is closed, then drops the oldest channel messages.
-- No maps, no QR codes, and no radios over Bluetooth or Wi-Fi.
+- No QR codes, and no radios over Bluetooth or Wi-Fi.
 - Mind the frequency, power and airtime that are legal where you are. The app doesn't check them.
 - Only letters, digits and symbols that D9 has can be typed. Received text can have any alphabet the font
   has; emoji show as □.
@@ -131,7 +169,7 @@ The first character is `*` new, `<` read, `.` sending, `+` delivered, `!` not co
 history.
 
 In the same folder, `quick.txt` has the quick messages and `links.txt` the links, a line for each. `leds.txt` keeps the LED
-setting. A channel's link has its key in it: whoever has it can read the channel.
+setting, and `map.txt` has the outlines of the map. A channel's link has its key in it: whoever has it can read the channel.
 
 ## Build
 
@@ -140,6 +178,6 @@ make test   # the protocol against a pretend radio, and the files
 make pak    # MeshCore.pak; needs Docker
 ```
 
-`mesh.h` talks to the radio, `chat.h` keeps the messages, `keys.h` has the keys and `reply.h` puts answers into words. None
-of them draws anything, so you can put another interface on them. This one is `main.c` and `menu.h`. For a serial port other than `/dev/ttyUSB0` to `3`, run
+`mesh.h` talks to the radio, `chat.h` keeps the messages, `keys.h` has the keys, `reply.h` puts answers into words and `map.h` does the sums of the map. None
+of them draws anything, so you can put another interface on them. This one is `main.c`, `menu.h` and `map_view.h`. For a serial port other than `/dev/ttyUSB0` to `3`, run
 `./meshcore FOLDER PORT`.

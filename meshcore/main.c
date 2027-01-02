@@ -1,6 +1,6 @@
 // MeshCore messages on the TrimUI Brick, through a companion radio on the USB port.
 // mesh.h talks to the radio, chat.h keeps the messages, reply.h puts the answers of other nodes into words,
-// menu.h has the menus. Typing is D9 (../d9).
+// menu.h has the menus, map.h and map_view.h the map. Typing is D9 (../d9).
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE // strcasestr
 #endif
@@ -10,6 +10,7 @@
 #include "../d9/sdl/leds.h"
 #include "../d9/sdl/screen.h"
 #include "reply.h"
+#include "map.h"
 #include <sys/stat.h>
 
 #define ROWS 12       // chats on screen
@@ -25,7 +26,7 @@ static int open_chat = -1;  // the chat on screen, or picked in the list: an ind
 static int draft = -1;      // the chat that `s` is for
 static int sending = -1;    // the chat with a message the radio has not taken yet
 static int scroll;          // how far above the newest message we are
-static enum { LIST, READ, WRITE, MENU_VIEW, ASK_VIEW } view;
+static enum { LIST, READ, WRITE, MENU_VIEW, ASK_VIEW, MAP_VIEW } view;
 static char problem[80];    // shown until the next press
 static bell led;            // flashes when a message comes in
 static int rang, lights = BELL_ALL, brightness = 2; // indexes into BELLS and BRIGHTNESS
@@ -60,7 +61,10 @@ static int tell(chat *c, const char *command);
 static void start_writing(int c);
 static void show_message(const chat *c, int i);
 static void show_chat(int c);
+static void map_open(int c);
+static void map_heard(const mesh_event *e, unsigned now);
 #include "menu.h"
+#include "map_view.h"
 
 // ---- the list
 
@@ -362,6 +366,8 @@ static void happened(const mesh_event *e, unsigned now) {
             chats_clear();
             open_chat = draft = sending = depth = -1;
             heard_n = nearby_n = packets_n = 0;
+            map_picked = map_chat = -1;
+            look.km = 0;
             view = LIST;
         }
         memcpy(self, radio.self, 32);
@@ -445,12 +451,14 @@ static void draw(void) {
     if (view == LIST) draw_list();
     else if (view == MENU_VIEW) draw_page();
     else if (view == ASK_VIEW) draw_question();
+    else if (view == MAP_VIEW) draw_map();
     else draw_chat(&chats[open_chat]);
 }
 
 int main(int argc, char **argv) {
     const char *dir = argc > 1 ? argv[1] : "MeshCore", *port = argc > 2 ? argv[2] : NULL;
     if (!screen_open("MeshCore")) return 1;
+    map_font = TTF_OpenFont("map.ttf", 12);
     mkdir(dir, 0777);
     if (chdir(dir)) {
         printf("%s: %s\n", dir, strerror(errno));
@@ -468,7 +476,7 @@ int main(int argc, char **argv) {
     unsigned moved = 0, wait = 0;    // last step of a held D-pad, and how long until the next
 
     while (go != QUIT) {
-        unsigned now = SDL_GetTicks();
+        unsigned now = SDL_GetTicks(), began = now;
         if (radio.fd < 0 && (!looked || now - looked >= LOOK_MS)) {
             char usb[20];
             snprintf(usb, sizeof usb, "/dev/ttyUSB%d", next++ % 4);
@@ -482,7 +490,7 @@ int main(int argc, char **argv) {
             redraw |= give_up(now) | node_late(now);
             checked = now;
         }
-        if (view == MENU_VIEW && pages[depth].page == PACKETS && !ordered && (!listened || now - listened >= NOISE_MS)) {
+        if ((view == MAP_VIEW || (view == MENU_VIEW && pages[depth].page == PACKETS)) && !ordered && (!listened || now - listened >= NOISE_MS)) {
             if (mesh_do(&radio, "\70\1", 2)) ordered = NOISE;
             listened = now | 1;
         }
@@ -507,6 +515,8 @@ int main(int argc, char **argv) {
             if (memcmp(&answer, &drawn, sizeof answer)) redraw = 1;
         } else if (view == MENU_VIEW) {
             if (step || page || (pressed & (D9_A | D9_B | D9_X))) page_step(pressed, (step ? move : 0) + page), redraw = 1;
+        } else if (view == MAP_VIEW) {
+            redraw |= map_step(held, pressed, now);
         } else if (view == WRITE) {
             d9_step(&s, held, now);
             if (start_tapped) send(&chats[open_chat]), redraw = 1;
@@ -526,6 +536,7 @@ int main(int argc, char **argv) {
             redraw = 1;
             if (view == LIST) go = QUIT;
             else if (view == MENU_VIEW) page_back();
+            else if (view == MAP_VIEW) map_close();
             else view = view == WRITE ? READ : view == ASK_VIEW ? ask_from : LIST;
         }
 
@@ -538,7 +549,8 @@ int main(int argc, char **argv) {
             memcpy(&drawn, view == ASK_VIEW ? &answer : &s, sizeof s);
             redraw = 0;
         }
-        SDL_Delay(16);
+        unsigned took = SDL_GetTicks() - began;
+        SDL_Delay(took < 15 ? 16 - took : 1);
     }
     bell_end(&led, LED);
     printf("quit\n");

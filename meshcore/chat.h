@@ -54,6 +54,8 @@ typedef struct {
     uint8_t card[147];
     uint8_t secret[16]; // a channel: its key
     int admin;       // a repeater or a room: -1 not logged in, 1 as its administrator, 0 as anyone else
+    time_t heard;    // a packet last came straight from it, since the app started
+    unsigned ring;   // the same in ms, for the map; 0 when it is long ago
     // settings, saved in the file
     int notify;      // NOTIFY_
     char region[32]; // where messages to this channel stay: "" as the radio is set, "*" everywhere

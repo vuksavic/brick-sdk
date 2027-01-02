@@ -123,7 +123,7 @@ r 47.61000,-122.30000 47.61900,-122.30100
 t 47.60383,-122.33006 Seattle
 ```
 
-Water, border, road, town. Capitals are the coarse layer. The fine one is drawn up to 128 km across, and hides the
+Water, border, road, town. Capitals are the coarse layer. The fine one is drawn up to 64 km across, and hides the
 coarse water there. The script joins pieces of a road, drops waters under 300 m and bends under 25 m. A test on a 60 km
 square around Seattle took 2 seconds to download 16 MB, and came to about 30,000 points before joining: some 600 kB.
 

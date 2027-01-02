@@ -5,8 +5,8 @@
 enum page { MAIN, OPTIONS, RADIO, PRESETS, NODES, QUICK, CALL, FOUND, NEARBY, HEARD, LINKS, COMMANDS, ANSWER, PACKETS, CONFIRM, ADDING };
 
 // What a row does when it is picked. NONE is only there to read.
-enum act { NONE, OPEN_PAGE, ANNOUNCE, ASK_SEARCH, ASK_CHANNEL, LOOK_NEARBY, LIGHTS, BRIGHT, // the main menu
-           NOTIFY, ASK_REGION, ASK_ALIAS, SAVE_LINK, REMOVE, SHARE, FIND_PATH, FORGET_PATH, TRACE, SENSORS, STATUS, ASK_PASSWORD, FAVOURITE, MAY_READ, // a chat
+enum act { NONE, OPEN_PAGE, ANNOUNCE, ASK_SEARCH, ASK_CHANNEL, LOOK_NEARBY, OPEN_MAP, LIGHTS, BRIGHT, // the main menu
+           NOTIFY, ASK_REGION, ASK_ALIAS, SAVE_LINK, REMOVE, SHARE, FIND_PATH, FORGET_PATH, TRACE, SENSORS, STATUS, SHOW_MAP, ASK_PASSWORD, FAVOURITE, MAY_READ, // a chat
            ASK_COMMAND, COMMAND, CALL_NAME, QUICK_ONE, ASK_QUICK, OPEN_FOUND, OPEN_NODE, ADD_NEAR, ADD_HEARD, ADD_LINK, ADD_CHAT_LINK,
            ASK_NAME, PRESET, ASK_TUNING, ASK_POWER, ASK_MESH_REGION, ASK_PLACE, MANUAL, SHARE_PLACE, PATH_SIZE, LISTEN, // the radio
            REPEAT, ADD_KIND, ASK_HOPS, TWICE, GPS, ASK_GPS, READERS, ASK_ORDER, RESTART,
@@ -140,7 +140,7 @@ static void fill_options(const chat *c) {
     static const char *const NOTIFY_NAMES[] = {"every message", "when I'm called", "never"};
     char to[200], key[33];
     shared l;
-    int group = c->channel >= 0 || c->kind == 3, server = c->kind == 2 || c->kind == 3, n = 0;
+    int lat, lon, group = c->channel >= 0 || c->kind == 3, server = c->kind == 2 || c->kind == 3, n = 0;
     for (int i = c->n - 1; i >= 0 && i > c->n - 20 && n < 5; i--)
         if (!ours(&c->msgs[i]) && link_read(c->msgs[i].text, &l)) {
             snprintf(to, sizeof to, "Add %s", l.name);
@@ -172,6 +172,7 @@ static void fill_options(const chat *c) {
         add(NONE, 0, "Last heard", "%s", last_heard(c->card, (uint32_t)time(NULL)));
         distance(radio.lat, radio.lon, number(c->card + CARD_LAT, 4), number(c->card + CARD_LON, 4), to);
         if (*to) add(NONE, 0, "Distance", "%s", to);
+        if (map_at(c, &lat, &lon)) add(SHOW_MAP, 0, "Show on the map", "");
         add(NONE, 0, "Path", "%s", path_text(c->card + CARD_HOPS, 65, to));
         add(FIND_PATH, 0, "Find the path", "");
         if (c->card[CARD_HOPS] != 0xff) add(TRACE, 0, "Trace the path", "signal at each step");
@@ -263,6 +264,7 @@ static const char *fill(void) {
         nodes = 0;
         for (int i = 0; i < chats_n; i++) nodes += chats[i].known && (chats[i].kind == 2 || chats[i].kind == 4);
         add(OPEN_PAGE, NODES, "Repeaters and sensors", "%d", nodes);
+        add(OPEN_MAP, 0, "Map", "");
         add(LOOK_NEARBY, 0, "Look for repeaters nearby", "");
         add(OPEN_PAGE, RADIO, "Radio", "%s", radio.linked ? radio.name : "not connected");
         add(OPEN_PAGE, PACKETS, "Packets on air", "");
@@ -615,7 +617,7 @@ static void news(const mesh_event *e, unsigned now) {
     const uint8_t *f = e->data;
     int mine = e->code == waiting.code || (waiting.code == 0x85 && e->code == 0x86);
     chat *c;
-    if (e->code == 0x88) return passed_by(e, now);
+    if (e->code == 0x88) return map_heard(e, now), passed_by(e, now);
     if (e->code == 0x8a && e->len > MESH_CARD) { // someone announced themselves for the first time
         for (int i = 0; i < heard_n; i++)
             if (!memcmp(heard[i], f + 1, 32)) return;
@@ -714,6 +716,8 @@ static void do_act(enum act act, int arg, const char *name) {
         nearby_n = 0;
         page_open(NEARBY);
         break;
+    case OPEN_MAP: map_open(-1); break;
+    case SHOW_MAP: map_open(open_chat); break;
     case LIGHTS: leds_next(&lights, COUNT(BELLS)); break;
     case BRIGHT: leds_next(&brightness, COUNT(BRIGHTNESS)); break;
     case NOTIFY:
