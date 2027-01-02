@@ -13,40 +13,90 @@ first: sending without one can damage the radio. You can unplug the radio while 
 
 ## Buttons
 
-| Button | Chats | Reading | Writing |
-|---|---|---|---|
-| D-pad | Pick a chat | Scroll | Aim at a key |
-| A | Open | Write | Type |
-| B | | | Delete |
-| Y, X | Which LEDs, how bright | | Cursor left, right |
-| Start, tapped | | | Send |
-| Start, held | | | The D-pad moves the cursor |
-| Menu | Quit | Back to the chats | Back to reading |
+| Button | Chats | Reading | Writing | Menus |
+|---|---|---|---|---|
+| D-pad | Pick a chat; left and right jump a screen | Scroll | Aim at a key | Pick a row |
+| A | Open | Write | Type | Choose |
+| B | | | Delete | Back |
+| Y | Options of the chat | Options of the chat | Cursor left | |
+| X | Search | | Cursor right | Delete a quick message |
+| Start, tapped | Main menu | | Send | |
+| Start, held | | | The D-pad moves the cursor | |
+| Menu | Quit | Back to the chats | Back to reading | Back |
 
-## New messages
+## First steps
 
-While the app is open, a new message flashes the LEDs on top and under Select and Start once, white. In the list of chats,
-Y picks which of them, or none, and X how bright. The LEDs flash even when NextUI has them turned off, and go back to
-how they were.
+1. Start → Radio → Frequency: pick the preset your local mesh uses. Radios with other values can't hear you.
+2. Start → Radio → Name.
+3. Start → Announce myself. Two people can write to each other only after each has the other in the contacts, so both
+   have to announce themselves. "Nearby" reaches those in direct range, "the whole mesh" goes through repeaters.
 
 ## Delivery
 
-The state of each message you sent is next to it. A message to a person shows sending, then delivered, or
-no reply when no receipt came in the time the radio expects. A late receipt still counts.
+The state of each message you sent is next to it.
 
-To send a message with no reply again, press Start with nothing typed. It goes out without the path that
-failed. If only the receipt was lost, the other side may see it twice.
+| To a person or a room | |
+|---|---|
+| try 2 of 4 | No receipt yet, so the app sends it again by itself. The other side sees it once. |
+| delivered | The receipt came, even if late. |
+| not confirmed | No receipt after 4 tries. It may have arrived: receipts get lost too. Start with nothing typed tries 4 more times. |
 
-A message to a channel only shows sent, because nobody confirms those.
+The first two tries take the known path, the next two go to everyone. If the radio keeps messages in a region, the last try
+leaves it.
+
+| To a channel | |
+|---|---|
+| sent | The radio sent it. Nobody confirms channel messages. |
+| repeated by 2 | Two different repeaters passed it on. |
+| not repeated | No repeater was heard within 20 seconds. Start with nothing typed sends it again. |
+
+A message longer than about 130 characters stays at "sent", because the radio can't report repeats of long packets.
+
+A message you received shows how many repeaters it came through, and its signal. "Direct" means none. Both are gone after
+the app closes.
+
+## Options of a chat
+
+Press Y.
+
+- Quick message: your own ready sentences. Call someone: puts `@[name]` into a message. A message that calls you is lighter.
+- Flash the LEDs: for every message, only when you are called, or never.
+- My name for it: a name only this Brick shows.
+- A person: when the radio last heard them, distance, path; find, trace or forget the path; battery and sensors;
+  introduce them to people nearby; remove.
+- A channel: its region, its key, its link, remove.
+- A link (`meshcore://…`) in a recent message shows up here as "Add".
+
+## Rooms and repeaters
+
+Rooms are in the list of chats, repeaters and sensors under Start → Repeaters and sensors. Y → Log in asks for the
+password; empty means as a guest. A room sends its posts only after that. The chat of a repeater is its command line, with
+common commands under Y → Commands. New passwords are shown and saved as `***`, except in the answer to
+`get guest.password`. Logins and questions are asked up to 3 times.
+
+## Main menu
+
+Press Start in the list of chats.
+
+- Add a channel. With `#` in front, or the name Public, the key comes from the name. For others, type the key or leave it
+  empty for a new one.
+- Add from links.txt: channels and people from links, a line for each, in the file below.
+- Announced, not added: for radios that don't add people by themselves (Radio → Add people who announce themselves).
+- Look for repeaters nearby, with the signal in both directions.
+- Packets on air, and the noise.
+- Which LEDs flash for a new message, and how bright. They flash even when NextUI has them turned off, and go back to how
+  they were.
 
 ## Limits
 
 - A message can have 160 characters. In a channel the radio's name counts too.
 - The radio keeps 16 unread messages while the app is closed, then drops the oldest channel messages.
-- Contacts and channels come from the radio. Adding them, its settings, and announcing yourself are not
-  in the app.
+- No maps, no QR codes, and no radios over Bluetooth or Wi-Fi.
+- Mind the frequency, power and airtime that are legal where you are. The app doesn't check them.
 - Only letters, digits and symbols that D9 has can be typed. Received text can have any alphabet the font
   has; emoji show as □.
+- Messages, receipts and channels were tested with the Heltec. What came after them (retries, menus, rooms, repeaters,
+  radio settings) ran only against a pretend radio so far.
 
 ## Files
 
@@ -55,8 +105,12 @@ public key, with the name in the first line. Each message is a line:
 
     + 2026-12-20 00:19:47 hello from the brick
 
-The first character is `*` new, `<` read, `.` sending, `+` delivered, `!` no reply, `>` sent to a channel.
-A new line in a message is `\n`. Deleting a file deletes that history. `leds.txt` keeps the LED setting.
+The first character is `*` new, `<` read, `.` sending, `+` delivered, `!` not confirmed, `>` sent to a channel,
+`=` repeated. A new line in a message is `\n`. Lines with `%` are the settings of the chat. Deleting a file deletes that
+history.
+
+In the same folder, `quick.txt` has the quick messages and `links.txt` the links, a line for each. `leds.txt` keeps the LED
+setting. A channel's link has its key in it: whoever has it can read the channel.
 
 ## Build
 
@@ -65,6 +119,6 @@ make test   # the protocol against a pretend radio, and the files
 make pak    # MeshCore.pak; needs Docker
 ```
 
-`mesh.h` talks to the radio and `chat.h` keeps the messages. Neither draws anything, so you can put
-another interface on them. This one is `main.c`. For a serial port other than `/dev/ttyUSB0` to `3`, run
+`mesh.h` talks to the radio, `chat.h` keeps the messages, `keys.h` has the keys and `reply.h` puts answers into words. None
+of them draws anything, so you can put another interface on them. This one is `main.c` and `menu.h`. For a serial port other than `/dev/ttyUSB0` to `3`, run
 `./meshcore FOLDER PORT`.

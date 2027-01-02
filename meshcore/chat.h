@@ -1,7 +1,9 @@
 // The chats: one per person and channel, kept in memory and in a text file each in the current folder.
 // No drawing, no SDL. A line of a file is a message: its state, when, and the text with \n for a new line:
 //   + 2026-12-20 00:11:00 on my way
-// The state is one character, so it can be changed in place.
+// The state is one character, so it can be changed in place. A line can also be a setting of the chat, and the
+// last one of a kind counts:
+//   %notify 1
 #include <ctype.h>
 #include <errno.h>
 #include <stdint.h>
@@ -11,20 +13,33 @@
 #include <time.h>
 #include <unistd.h>
 
-#define CHAT_TEXT 176 // longest text, in bytes
+#define CHAT_TEXT 200 // longest text, in bytes: a message and who wrote it
 #define CHAT_LINE 256 // room for a wrapped line
 #define CHAT_KEEP 200 // at least this many of the newest messages stay in memory, at most twice as many
 
-// States: '*' received, '<' received and read, '.' on its way, '+' delivered, '!' no reply, '>' sent to a channel
+// States: '*' received, '<' received and read, '.' on its way, '+' delivered, '!' no reply, '>' sent to a
+// channel, '=' and a repeater passed it on
 typedef struct {
     char state;
     time_t when;
     long at;        // where its line starts in the file, -1 when it could not be saved
-    uint32_t ack;   // '.' and '!': what the delivery receipt will carry, 0 while the radio has not taken it
-    unsigned due;   // '.': when to stop waiting for it, in ms
-    int attempt;
+    // the rest is only in memory
+    uint32_t acks[4]; // '.' and '!': what the delivery receipt of each attempt will carry
+    int handed;     // the radio has not said yet whether it takes it
+    int taken;      // '.': it has
+    int quiet;      // '>': no repeater passed it on
+    int command;    // for a repeater or a room, which answers with a message and no receipt
+    unsigned due;   // '.', '>': when to stop waiting for a receipt or a repeater, in ms, 0 for not waiting
+    int attempt;    // 0 the first time
+    int flood;      // it went to everyone, not by a known path
+    uint32_t sent_at; // '*' and '<': the sender's clock, 0 when not known
+    int snr, hops;  // the same, as in mesh_event
+    uint8_t heard[8]; // '=': the repeaters we heard passing it on
+    int heard_n;
     char text[CHAT_TEXT + 1];
 } msg;
+
+enum { NOTIFY_ALL, NOTIFY_MENTIONS, NOTIFY_NEVER };
 
 typedef struct {
     uint8_t key[32]; // a person's public key, or only the first six bytes for someone not in the contacts
@@ -35,6 +50,14 @@ typedef struct {
     msg *msgs;       // oldest first
     int n, room;
     int fresh;       // how many are '*'
+    int known;       // a person: in the radio's contacts, and `card` is what it knows
+    uint8_t card[147];
+    uint8_t secret[16]; // a channel: its key
+    int admin;       // a repeater or a room: -1 not logged in, 1 as its administrator, 0 as anyone else
+    // settings, saved in the file
+    int notify;      // NOTIFY_
+    char region[32]; // where messages to this channel stay: "" as the radio is set, "*" everywhere
+    char alias[33];  // our own name for it
 } chat;
 
 static chat *chats;
@@ -70,14 +93,28 @@ static msg *chat_push(chat *c, char state, time_t when, long at) {
     return m;
 }
 
+static const char *chat_name(const chat *c) { return *c->alias ? c->alias : c->name; }
+
+static void chat_setting(chat *c, const char *what, const char *value) {
+    if (!strcmp(what, "notify")) c->notify = *value >= '0' && *value <= '2' ? *value - '0' : 0;
+    if (!strcmp(what, "region")) snprintf(c->region, sizeof c->region, "%s", value);
+    if (!strcmp(what, "alias")) snprintf(c->alias, sizeof c->alias, "%s", value);
+}
+
 static void chat_load(chat *c) {
     char line[32 + 2 * CHAT_TEXT];
     FILE *f = fopen(c->file, "r");
     for (long at = 0; f && fgets(line, sizeof line, f); at = ftell(f)) {
         struct tm t = {.tm_isdst = -1};
         int end = 0;
+        char *value = *line == '%' ? strchr(line, ' ') : NULL;
+        if (value) {
+            *value++ = 0;
+            value[strcspn(value, "\n")] = 0;
+            chat_setting(c, line + 1, value);
+        }
         sscanf(line + 1, " %d-%d-%d %d:%d:%d%n", &t.tm_year, &t.tm_mon, &t.tm_mday, &t.tm_hour, &t.tm_min, &t.tm_sec, &end);
-        if (!end || line[1 + end] != ' ' || !strchr("*<.+!>", *line)) continue; // the name, or a line cut short
+        if (!end || line[1 + end] != ' ' || !strchr("*<.+!>=", *line)) continue; // the name, or a line cut short
         const char *from = line + 1 + end + 1;
         t.tm_year -= 1900;
         t.tm_mon--;
@@ -109,6 +146,7 @@ static chat *chat_get(const uint8_t *key, int channel, const char *name) {
     }
     memset(c, 0, sizeof *c);
     c->channel = key ? -1 : channel;
+    c->admin = -1;
     snprintf(c->name, sizeof c->name, "%s", name);
     if (key) {
         memcpy(c->key, key, 6);
@@ -121,6 +159,25 @@ static chat *chat_get(const uint8_t *key, int channel, const char *name) {
     strcat(c->file, ".txt");
     chat_load(c);
     return c;
+}
+
+// Adds a line to the chat's file. Returns 0 when that fails (see errno), or 1 with where it starts in *where.
+static int chat_write(chat *c, const char *line, size_t n, long *where) {
+    FILE *f = fopen(c->file, "a+");
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END);
+    long at = ftell(f);
+    if (!at) at = fprintf(f, "# %s\n", c->name);
+    else if (!fseek(f, -1, SEEK_END) && fgetc(f) != '\n') { // a power cut ended the last line early
+        fseek(f, 0, SEEK_END);
+        fputc('\n', f);
+        at++;
+    }
+    fseek(f, 0, SEEK_END);
+    int ok = fwrite(line, 1, n, f) == n && !fflush(f) && !fsync(fileno(f));
+    ok = !fclose(f) && ok;
+    if (ok) *where = at;
+    return ok;
 }
 
 // Adds a message and saves it. Returns 0 when saving fails (see errno); it is then only in memory.
@@ -139,21 +196,45 @@ static int chat_add(chat *c, char state, time_t when, const char *text) {
     }
     *to++ = '\n';
 
-    FILE *f = fopen(c->file, "a+");
-    if (!f) return 0;
-    fseek(f, 0, SEEK_END);
-    long at = ftell(f);
-    if (!at) at = fprintf(f, "# %s\n", c->name);
-    else if (!fseek(f, -1, SEEK_END) && fgetc(f) != '\n') { // a power cut ended the last line early
-        fseek(f, 0, SEEK_END);
-        fputc('\n', f);
-        at++;
+    return chat_write(c, line, (size_t)(to - line), &m->at);
+}
+
+static int chat_set(chat *c, const char *what, const char *value) {
+    char line[80];
+    long at;
+    chat_setting(c, what, value);
+    return chat_write(c, line, (size_t)snprintf(line, sizeof line, "%%%s %.60s\n", what, value), &at);
+}
+
+// The message is already there. People send it again when our receipt did not reach them.
+static int chat_repeated(const chat *c, uint32_t sent_at, const char *text) {
+    for (int i = c->n - 1; i >= 0 && i >= c->n - 30; i--) {
+        const msg *m = &c->msgs[i];
+        if ((m->state == '*' || m->state == '<') && m->sent_at == sent_at && !strcmp(m->text, text)) return 1;
     }
-    fseek(f, 0, SEEK_END);
-    int ok = fwrite(line, 1, (size_t)(to - line), f) == (size_t)(to - line) && !fflush(f) && !fsync(fileno(f));
-    ok = !fclose(f) && ok;
-    if (ok) m->at = at;
-    return ok;
+    return 0;
+}
+
+static int chat_acked(const msg *m, uint32_t ack) {
+    for (int i = 0; i < 4; i++)
+        if (ack && m->acks[i] == ack) return 1;
+    return 0;
+}
+
+// The text calls for `name`, the way MeshCore apps write it: @[name]
+static int mentions(const char *text, const char *name) {
+    char call[48];
+    snprintf(call, sizeof call, "@[%s]", name);
+    return *name && strstr(text, call);
+}
+
+// Commands for a repeater are kept like messages, but without the passwords in them.
+static void hide_secrets(char *command) {
+    static const char *const BEFORE[] = {"password ", "password now: ", "prv.key "}; // the second is the answer to the first
+    for (int i = 0; i < 3; i++) {
+        char *at = strstr(command, BEFORE[i]);
+        if (at && at[strlen(BEFORE[i])] && !(i == 0 && !strncmp(at, BEFORE[1], strlen(BEFORE[1])))) strcpy(at + strlen(BEFORE[i]), "***");
+    }
 }
 
 // Changes a message's state, also in the file. `m` is one of c->msgs.

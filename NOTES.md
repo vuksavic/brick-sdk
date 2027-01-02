@@ -577,6 +577,13 @@ confirmed on the device or in source; unmarked = from web research, not yet chec
     13 MB of memory.
   - Laptop tests with a quick press of Menu need it held for over 250 ms: SDL3 (under sdl2-compat) holds
     back the release of the guide button.
+- 2027-01-02: MeshCore got menus, automatic retries, rooms, repeaters and the radio's settings.
+  - (V) With a Heltec V3 on the Brick, only reading: settings, contacts, noise and firmware load. Sending, announcing and
+    questions to other nodes ran only against a pretend radio.
+  - (V) The time in a contact's announcement comes from that node's clock. One repeater's was more than two years behind. "Last heard" uses
+    `lastmod`, which our radio's clock sets.
+  - The radio passes on packets it hears (0x88) only up to its frame limit, so long channel messages can't show who
+    repeated them.
 - 2026-12-31: Radio (`radio/`, SDL2) for an RTL-SDR dongle. Only run on the laptop so far. Design in
   `docs/2026-12-31-radio-design.md`.
   - The driver's CMake files always make a shared library, and that fails with a static `libusb`: `radio/deps.sh` compiles
