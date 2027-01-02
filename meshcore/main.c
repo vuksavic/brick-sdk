@@ -332,7 +332,7 @@ static int received(const mesh_event *e) {
     }
     if (e->command) hide_secrets(all);
     if (chat_repeated(c, e->when, all)) return 0;
-    if (!chat_add(c, '*', when, all)) say("A message was not saved: ", strerror(errno));
+    if (!(e->command && asked_secret(c) ? chat_add_secret : chat_add)(c, '*', when, all)) say("A message was not saved: ", strerror(errno));
     msg *m = &c->msgs[c->n - 1];
     m->sent_at = e->when;
     m->snr = e->snr;

@@ -86,6 +86,8 @@ static void greet(void) {
     assert(event() == MESH_NOTHING);
     hears("\4\0\0\0\0", 5);
     says("\2\1\0\0\0", 5);
+    contact("A\n< 2026-12-20 00:19:47 x", 1); // a name must not add lines to the file of the chat
+    assert(event() == MESH_CONTACT && !strcmp(e.name, "A < 2026-12-20 00:19:47 x"));
     contact("Ana", 1);
     says("\4\12\0\0\0", 5);
     assert(event() == MESH_CONTACT && !strcmp(e.name, "Ana") && !memcmp(e.key, KEY, 32) && e.kind == 1);
@@ -461,8 +463,25 @@ static void chat_tests(void) {
     assert(!strcmp(line, "set prv.key ***"));
     hide_secrets(strcpy(line, "password now: hunter2")); // what a repeater answers to a new one
     assert(!strcmp(line, "password now: ***"));
+    hide_secrets(strcpy(line, "set bridge.secret abc"));
+    assert(!strcmp(line, "set bridge.secret ***"));
     hide_secrets(strcpy(line, "get name"));
     assert(!strcmp(line, "get name"));
+
+    // the answer to a question for a password is on screen, but not in the file
+    c = chat_get(NULL, 7, "ask");
+    assert(!asked_secret(c));
+    assert(chat_add(c, '>', 1766189990, "get guest.password") && chat_add(c, '>', 1766189991, "ver"));
+    assert(asked_secret(c)); // answers can come late
+    assert(chat_add_secret(c, '*', 1766189992, "> hunter2") && !strcmp(c->msgs[c->n - 1].text, "> hunter2"));
+    {
+        char all[500] = "";
+        FILE *f = fopen(c->file, "r");
+        assert(f && fread(all, 1, sizeof all - 1, f) && strstr(all, " ***\n") && !strstr(all, "hunter2"));
+        fclose(f);
+    }
+    for (int i = 0; i < 4; i++) assert(chat_add(c, '>', 1766189993 + i, "get name"));
+    assert(!asked_secret(c));
 
     // the longest text, all of it escaped
     c = chat_get(NULL, 2, "long");

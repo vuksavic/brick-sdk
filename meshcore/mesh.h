@@ -226,6 +226,11 @@ static int mesh_message(const uint8_t *f, int n, mesh_event *e) {
     return 1;
 }
 
+// Copies a name. Anyone can choose theirs, and a new line in it would add lines to the file of the chat.
+static void mesh_name(char name[33], const uint8_t *from) {
+    for (int i = 0; i < 32 && from[i]; i++) name[i] = from[i] < ' ' ? ' ' : (char)from[i];
+}
+
 // Handles the frame in m->in. Returns 1 when that makes an event.
 static int mesh_frame(mesh *m, mesh_event *e, unsigned now) {
     uint8_t *f = m->in + 3;
@@ -304,7 +309,7 @@ static int mesh_frame(mesh *m, mesh_event *e, unsigned now) {
             e->type = MESH_CONTACT;
             memcpy(e->key, f + 1, 32);
             e->kind = f[33];
-            memcpy(e->name, f + 100, 32);
+            mesh_name(e->name, f + 100);
             memcpy(e->card, f + 1, (size_t)(n > MESH_CARD ? MESH_CARD : n - 1));
         }
         if (code == 4 && n >= 5 && mesh_u32(f + 1) > m->since) m->since = mesh_u32(f + 1);
@@ -315,7 +320,7 @@ static int mesh_frame(mesh *m, mesh_event *e, unsigned now) {
         if (code == 18 && n >= 34) {
             e->type = MESH_CHANNEL;
             e->channel = f[1];
-            memcpy(e->name, f + 2, 32);
+            mesh_name(e->name, f + 2);
             if (n >= 50) memcpy(e->key, f + 34, 16);
         }
         if (++m->channel < m->channels) m->todo |= MESH_CHANNELS;

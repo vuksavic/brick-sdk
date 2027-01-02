@@ -230,11 +230,31 @@ static int mentions(const char *text, const char *name) {
 
 // Commands for a repeater are kept like messages, but without the passwords in them.
 static void hide_secrets(char *command) {
-    static const char *const BEFORE[] = {"password ", "password now: ", "prv.key "}; // the second is the answer to the first
-    for (int i = 0; i < 3; i++) {
+    static const char *const BEFORE[] = {"password now: ", "password ", "secret ", "prv.key "}; // the first answers the second
+    for (int i = 0; i < 4; i++) {
         char *at = strstr(command, BEFORE[i]);
-        if (at && at[strlen(BEFORE[i])] && !(i == 0 && !strncmp(at, BEFORE[1], strlen(BEFORE[1])))) strcpy(at + strlen(BEFORE[i]), "***");
+        if (!at || !at[strlen(BEFORE[i])]) continue;
+        strcpy(at + strlen(BEFORE[i]), "***");
+        return;
     }
+}
+
+// One of our last commands asked for a secret, so what comes now may be it.
+static int asked_secret(const chat *c) {
+    for (int i = c->n - 1, ours = 0; i >= 0 && ours < 4; i--) {
+        const msg *m = &c->msgs[i];
+        if (m->state == '*' || m->state == '<') continue;
+        ours++;
+        if (strstr(m->text, "get ") && (strstr(m->text, "password") || strstr(m->text, "secret") || strstr(m->text, "prv.key"))) return 1;
+    }
+    return 0;
+}
+
+// Adds a message that is only on screen. The file gets *** in its place.
+static int chat_add_secret(chat *c, char state, time_t when, const char *text) {
+    int ok = chat_add(c, state, when, "***");
+    snprintf(c->msgs[c->n - 1].text, CHAT_TEXT + 1, "%s", text);
+    return ok;
 }
 
 // Changes a message's state, also in the file. `m` is one of c->msgs.

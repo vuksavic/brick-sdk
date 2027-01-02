@@ -71,8 +71,8 @@ Press Y.
 
 Rooms are in the list of chats, repeaters and sensors under Start → Repeaters and sensors. Y → Log in asks for the
 password; empty means as a guest. A room sends its posts only after that. The chat of a repeater is its command line, with
-common commands under Y → Commands. New passwords are shown and saved as `***`, except in the answer to
-`get guest.password`. Logins and questions are asked up to 3 times.
+common commands under Y → Commands. New passwords are shown and saved as `***`. Answers that may
+have a password in them, as after `get guest.password`, are shown but not saved. Logins and questions are asked up to 3 times.
 
 ## Main menu
 
