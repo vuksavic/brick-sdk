@@ -167,8 +167,10 @@ static void draw_shell(void) {
     else keypad_keys(&input.pad, PANEL_TOP, 32);
     if (!(input.held & D9_ST) && !input.pad.multi) draw_waiting(418, PANEL_TOP + 118);
     else if (!(input.held & D9_ST)) draw_waiting(418, PANEL_TOP + 80);
-    text(small, GREY, 0, 16, PANEL_TOP + 152, input.pad.key < D9_STAR ? "Start enter, hold for more   L1 delete  R1 digit  L2 shift  R2 space"
-                                                                       : "Start enter, hold for more   L1 delete  R1 more   L2 shift  R2 space");
+    char hint[80];
+    snprintf(hint, sizeof hint, "Start enter, hold for more   L1 delete  R1 %s  L2 %s  R2 space", input.pad.key < D9_STAR ? "digit" : "more ",
+             input.pad.caps ? "CAPS " : "shift");
+    text(small, GREY, 0, 16, PANEL_TOP + 152, hint);
 }
 
 // ---- menu

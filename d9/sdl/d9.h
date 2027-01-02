@@ -8,6 +8,7 @@
 #define D9_COLS 46      // longest line on screen
 #define D9_TAP_MS 250   // longest tap of DOWN, and longest gap after it, for the bottom row * 0 #
 #define D9_MULTI_MS 800 // a multi-tap letter is final after this long without a press
+#define D9_CAPS_MS 400  // two presses of L2 within this long lock the capitals
 #define D9_HOLD_MS 400  // hold delete or a cursor button this long and it repeats
 #define D9_REPEAT_MS 45 // then this often
 
@@ -24,6 +25,8 @@ typedef struct {
     int key;     // aimed key, index into D9_KEYS; 5 at rest
     int page;    // symbol keys: which four are on the buttons
     int shift;   // next letter is a capital
+    int caps;    // shift stays on until the next L2
+    unsigned shift_ms; // last press of L2
     enum { D9_UP, D9_DOWN, D9_SPENT } hold; // L2: all letters are capitals while it is down. When it is spent, shift ends with it
     int pending; // multi-tap: index into D9_KEYS[key], -1 when none
     int len;
@@ -56,7 +59,7 @@ static int d9_add(d9 *s, char c) {
     if (s->len == D9_MAX) return 0;
     if (s->shift && d9_upper(c) != c) {
         c = d9_upper(c);
-        if (!s->hold) s->shift = 0; // only a letter uses shift up
+        if (!s->hold && !s->caps) s->shift = 0; // only a letter uses shift up
     }
     if (s->hold) s->hold = D9_SPENT;
     char *at = s->text + s->cursor++;
@@ -170,8 +173,10 @@ static void d9_press(d9 *s, unsigned button, unsigned now) {
         else d9_add(s, k[n - 1]);
         break;
     case D9_L2:
-        s->hold = s->shift ? D9_SPENT : D9_DOWN; // a second tap takes shift back
+        s->caps = s->shift && !s->caps && now - s->shift_ms <= D9_CAPS_MS;
+        s->hold = s->caps ? D9_UP : s->shift ? D9_SPENT : D9_DOWN; // a slow second tap takes shift back
         s->shift = 1;
+        s->shift_ms = now;
         break;
     case D9_R2: d9_add(s, ' '); break;
     case D9_SEL: s->multi = !s->multi; break;

@@ -579,11 +579,13 @@ static void news(const mesh_event *e, unsigned now) {
 // ---- what the rows do
 
 static void type_in(const char *what) {
+    int shift = s.shift;
     s.pending = -1;
     for (; *what; what++) {
         s.shift = 0;
         if (s.len < MESH_TEXT) d9_add(&s, *what);
     }
+    s.shift = shift;
 }
 
 static void confirm_first(enum act act, int arg, const char *title, const char *warning) {

@@ -12,6 +12,7 @@ export const MAX = 512; // longest text
 export const COLS = 46; // longest line on screen
 const TAP_MS = 250; // longest tap of DOWN, and longest gap after it, for the bottom row * 0 #
 const MULTI_MS = 800; // a multi-tap letter is final after this long without a press
+const CAPS_MS = 400; // two presses of L2 within this long lock the capitals
 const HOLD_MS = 400; // hold delete or a cursor button this long and it repeats
 const REPEAT_MS = 45; // then this often
 
@@ -20,6 +21,8 @@ export class D9 {
   key = 5; // aimed key, index into KEYS; 5 at rest
   page = 0; // symbol keys: which four are on the buttons
   shift = false; // next letter is a capital
+  caps = false; // shift stays on until the next L2
+  private shiftMs = 0; // last press of L2
   private hold: "up" | "down" | "spent" = "up"; // L2: all letters are capitals while it is down. When it is spent, shift ends with it
   pending = -1; // multi-tap: index into KEYS[key], -1 when none
   text = "";
@@ -114,8 +117,10 @@ export class D9 {
         else this.add(k[k.length - 1]);
         break;
       case B.L2:
-        this.hold = this.shift ? "spent" : "down"; // a second tap takes shift back
+        this.caps = this.shift && !this.caps && now - this.shiftMs <= CAPS_MS;
+        this.hold = this.caps ? "up" : this.shift ? "spent" : "down"; // a slow second tap takes shift back
         this.shift = true;
+        this.shiftMs = now;
         break;
       case B.R2: this.add(" "); break;
       case B.SEL: this.multi = !this.multi; break;
@@ -161,7 +166,7 @@ export class D9 {
     if (this.text.length === MAX) return false;
     if (this.shift && c.toUpperCase() !== c) {
       c = c.toUpperCase();
-      if (this.hold === "up") this.shift = false; // only a letter uses shift up
+      if (this.hold === "up" && !this.caps) this.shift = false; // only a letter uses shift up
     }
     if (this.hold !== "up") this.hold = "spent";
     this.splice(0, c);

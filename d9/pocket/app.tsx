@@ -41,6 +41,7 @@ export default function App() {
   const [key, setKey] = createSignal(d9.key);
   const [page, setPage] = createSignal(d9.page);
   const [shift, setShift] = createSignal(d9.shift);
+  const [caps, setCaps] = createSignal(d9.caps);
   const [pending, setPending] = createSignal(d9.pending);
   const [pendingUpper, setPendingUpper] = createSignal(d9.pendingUpper);
   const [text, setText] = createSignal(d9.text);
@@ -53,6 +54,7 @@ export default function App() {
     setKey(d9.key);
     setPage(d9.page);
     setShift(d9.shift);
+    setCaps(d9.caps);
     setPending(d9.pending);
     setPendingUpper(d9.pendingUpper);
     setText(d9.text);
@@ -74,7 +76,7 @@ export default function App() {
   return (
     <View class="relative w-full h-full bg-[#0a0a0a]">
       <Text class="absolute left-[16] top-[10] text-base font-mono text-white">
-        {`D9  ${multi() ? "multi-tap" : "chorded"}${shift() ? "  shift" : ""}`}
+        {`D9  ${multi() ? "multi-tap" : "chorded"}${caps() ? "  caps" : shift() ? "  shift" : ""}`}
       </Text>
       <Text class="absolute left-[300] top-[12] text-xs font-mono text-[#a3a3a3]">{"Select: mode  Menu: quit"}</Text>
 
@@ -115,7 +117,7 @@ export default function App() {
       <Show when={multi()}>
         <Text class="absolute left-[340] top-[300] text-base font-mono text-white">{cycle()}</Text>
       </Show>
-      <Text class="absolute left-[16] top-[352] text-xs font-mono text-[#a3a3a3]">{key() < STAR ? "L1 delete  R1 digit  L2 shift  R2 space  Start+D-pad cursor" : "L1 delete  R1 more   L2 shift  R2 space  Start+D-pad cursor"}</Text>
+      <Text class="absolute left-[16] top-[352] text-xs font-mono text-[#a3a3a3]">{`L1 delete  R1 ${key() < STAR ? "digit" : "more "}  L2 ${caps() ? "CAPS " : "shift"}  R2 space  Start+D-pad cursor`}</Text>
     </View>
   );
 }

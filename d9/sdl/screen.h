@@ -108,8 +108,9 @@ static void keypad_keys(const d9 *s, int top, int h) {
 
 static void keypad(const d9 *s, int top, int h) {
     keypad_keys(s, top, h);
-    text(small, GREY, 0, 16, top + 4 * (h + 6), s->key < D9_STAR ? "L1 delete  R1 digit  L2 shift  R2 space  Start+D-pad cursor"
-                                                               : "L1 delete  R1 more   L2 shift  R2 space  Start+D-pad cursor");
+    char hint[80];
+    snprintf(hint, sizeof hint, "L1 delete  R1 %s  L2 %s  R2 space  Start+D-pad cursor", s->key < D9_STAR ? "digit" : "more ", s->caps ? "CAPS " : "shift");
+    text(small, GREY, 0, 16, top + 4 * (h + 6), hint);
 }
 
 // The D9 button a controller event is about, or 0. Sets *down.

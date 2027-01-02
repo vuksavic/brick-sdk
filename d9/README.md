@@ -78,7 +78,7 @@ These are first guesses, to be tuned on the device.
 |---|---|
 | L1 | Delete before the cursor |
 | R1 | Digit of the aimed key (the only chorded way to 1, 7 and 9). On `*` and `#`, the next four symbols |
-| L2 | Shift: tapped, for the next letter only; held, for all letters until released |
+| L2 | Shift: tapped, for the next letter only; held, for all letters until released; twice within 0.4 s, until tapped again (caps lock) |
 | R2 | Space, without aiming at 0 |
 | Select | Switch mode |
 | Start | Held: the D-pad moves the cursor |

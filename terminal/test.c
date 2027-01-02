@@ -49,6 +49,7 @@ static void keys_chorded(void) {
     tap(D9_U, D9_Y), tap(D9_U, D9_X), tap(D9_U, D9_A), tap(D9_U, D9_B), sent("abc2");
     tap(0, D9_L2), tap(0, D9_Y), tap(0, D9_Y), sent("Jj");
     tap(D9_L2, D9_Y), tap(D9_L2, D9_X), step(0, 0), tap(0, D9_Y), sent("JKj"); // held
+    tap(0, D9_L2), tap(0, D9_L2), tap(0, D9_Y), tap(0, D9_Y), tap(0, D9_L2), tap(0, D9_Y), sent("JJj"); // locked
     tap(0, D9_R2), tap(0, D9_R1), sent(" 5");
     tap(0, D9_L1), sent("<bs>");
     step(0, 1), sent("<enter>");
